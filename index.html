@@ -57,12 +57,12 @@
     <p class="lede">
       Every liquidation calculator shows you a price. LiqRadar shows the price, the distance to it,
       and the frequency with which this asset actually travelled that far inside seven days over the
-      past year — computed on Coingecko's 365 daily closes, stress-tested against OKX's intraday
+      past year — computed on Coingecko's 365 daily prices, stress-tested against OKX's intraday
       highs and lows, with every fee and margin figure quoted from the venue that charges it.
     </p>
     <p class="hero-note">
       <strong>It is not a forecast.</strong> It is a count of past weeks that would have liquidated you,
-      printed next to a Gaussian benchmark so you can see how much the simple model misses.
+      printed next to a Gaussian benchmark, which lands above the past-year count on some assets and below it on others.
     </p>
   </section>
 
@@ -123,7 +123,7 @@
         <summary>Data settings</summary>
         <label for="cg-key">Coingecko API key <span class="unit">optional</span></label>
         <input type="text" id="cg-key" placeholder="CG-… demo key, or an Analyst key" spellcheck="false" />
-        <p class="hint">The page runs on Coingecko's 365 daily closes that ship with the site and are
+        <p class="hint">The page runs on Coingecko's 365 daily prices that ship with the site and are
           refreshed from the public API on load — no key needed. Paste a key (demo <code>CG-…</code> or a
           paid Analyst/Lite key) to lift the rate limit and fetch the series live at higher limits.
           The key stays in this browser's localStorage and is sent only to Coingecko.</p>
@@ -201,8 +201,8 @@
       <div>
         <h2>Where the probability comes from</h2>
         <p class="section-sub">Every completed <span id="evidence-horizon">7</span>-day window in the last year:
-          how far price moved against this side, measured from that day's close to the lowest close
-          (highest close for a short) of the following days. Your liquidation distance is the line.
+          how far price moved against this side, measured from one day's price to the lowest price
+          (highest price for a short) of the following days. Your liquidation distance is the line.
           The stress test repeats the count on OKX's intraday lows and highs.</p>
       </div>
     </div>
@@ -226,7 +226,7 @@
         <table class="mini">
           <thead><tr><th>Method</th><th>P(hit)</th></tr></thead>
           <tbody>
-            <tr><td>Coingecko daily closes <span class="unit">headline</span></td><td id="model-cg">—</td></tr>
+            <tr><td>Coingecko daily prices <span class="unit">headline</span></td><td id="model-cg">—</td></tr>
             <tr><td>OKX intraday highs/lows <span class="unit">stress</span></td><td id="model-emp">—</td></tr>
             <tr><td>Gaussian benchmark <span class="unit">30 d σ</span></td><td id="model-gbm">—</td></tr>
           </tbody>
@@ -274,7 +274,7 @@
   <div class="wrap footer-inner">
     <div>
       <p class="wordmark small">Liq<span>Radar</span></p>
-      <p class="micro">Static site. No account, no wallet, no server. Price series and daily closes from
+      <p class="micro">Static site. No account, no wallet, no server. Price series and daily prices from
         Coingecko API; intraday candles from OKX; fallback prices from Jupiter and Coinbase.
         Data provided by <a href="https://www.coingecko.com?utm_source=liqradar&amp;utm_medium=referral" target="_blank" rel="noreferrer">Coingecko</a>.
         Not investment advice.</p>

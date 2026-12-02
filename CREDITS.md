@@ -3,8 +3,8 @@
 ## Market data
 
 - **Coingecko API — the primary series.** `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily`
-  supplies the 365 daily closes the verdict is computed from; `GET /simple/price` supplies the spot price,
-  the 24 h change and the 24 h volume. The closes ship in `js/data/coingecko.json`, written by
+  supplies the 365 daily prices (one per day, 00:00 UTC) the verdict is computed from; `GET /simple/price` supplies the spot price,
+  the 24 h change and the 24 h volume. Those prices ship in `js/data/coingecko.json`, written by
   `scripts/fetch_coingecko.py`, and are refreshed in the browser from the public endpoint on load.
   **Data provided by [Coingecko](https://www.coingecko.com?utm_source=liqradar&utm_medium=referral).**
   Attribution is printed under the headline number, in the sources panel beside the endpoint and fetch

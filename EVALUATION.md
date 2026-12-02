@@ -73,14 +73,14 @@ form and Pacifica the exact one is precisely why both functions exist in `js/mat
 
 ## 3. Three tests on the same distance: Coingecko closes, OKX wicks, Gaussian
 
-The headline is computed on **Coingecko's 365 daily closes** (2025-12-03 → 2026-12-02). Coingecko does not
-serve daily highs and lows for a full year — its `/ohlc` endpoint buckets a 365-day window into 4-day
+The headline is computed on **Coingecko's 365 daily prices** — one price per day at 00:00 UTC (2025-12-03 →
+2026-12-02). Coingecko does not serve daily highs and lows for a full year — its `/ohlc` endpoint buckets a 365-day window into 4-day
 candles — so the page also runs the identical count on **OKX's daily highs and lows**, which is what
 actually liquidates a position whose wick touches the line and closes back above it. Both are printed.
 
 10× long on Velocity (3% maintenance margin, 4 bps), all six assets, exactly the distances the app shows:
 
-| Asset | P(hit in 7d) — Coingecko closes (headline) | P(hit in 7d) — OKX intraday lows (stress) | Gaussian benchmark (30 d σ) | σ annualised | Median adverse close-to-close move | Worst window |
+| Asset | P(hit in 7d) — Coingecko daily prices (headline) | P(hit in 7d) — OKX intraday lows (stress) | Gaussian benchmark (30 d σ) | σ annualised | Median adverse close-to-close move | Worst window |
 |---|---|---|---|---|---|---|
 | SOL | **26.0%** | 40.8% | 41.5% | 63.3% | 3.6% | 33.5% (2026-01-30) |
 | BTC | **12.3%** | 19.6% | 25.9% | 45.7% | 2.4% | 25.8% (2026-01-30) |
@@ -91,13 +91,14 @@ actually liquidates a position whose wick touches the line and closes back above
 
 Two things this table refuses to hide:
 
-1. **The close-based count is lower than the wick-based one, by 10 to 16 points.** That is not noise; it is
+1. **The day-to-day count is lower than the wick-based one, by 10 to 16 points.** That is not noise; it is
    the difference between a market that closes 7% down and one that touches 7% down and recovers. The
    headline is labelled as the close count, the stress number sits in the same table and in the verdict
    sentence, and the app never presents the smaller number as the whole answer.
-2. **The Gaussian benchmark is not a substitute for either.** It lands above the close count on SOL and
-   ETH and below the wick count everywhere, because a driftless diffusion has no fat tails and no memory
-   of the calm that follows a crash.
+2. **The Gaussian benchmark is not a substitute for either, and it is not consistently the cautious
+   one.** On SOL, ETH and JUP it lands above the day-to-day count; on WIF and BONK it lands below the wick
+   count. A driftless diffusion has no fat tails and no memory of the calm that follows a crash, so the
+   page prints all three and lets the disagreement stand.
 
 `tests/run_tests.py` holds the two empirical paths together: it converts the same close series into
 candles with `candlesFromCloses`, runs the candle engine, and asserts the probability and hit count are
@@ -141,7 +142,7 @@ than a different calculation. It also asserts that neither close-based count can
    from the venue's own worked example. GMX's threshold is a documented range, and the app takes the
    unfavourable end. No value is invented to fill a cell.
 6. **The headline series has no intraday range.** Coingecko's public API cannot return a year of daily
-   highs and lows, so the headline counts closes; the wick count on OKX is the stricter comparator rather
+   highs and lows, so the headline counts one price per day at 00:00 UTC; the wick count on OKX is the stricter comparator rather
    than a second source for the same statistic. If the two datasets disagree about the market (they cover
    the same days from different venues), the table shows both sets of dates and neither is averaged into
    the other.

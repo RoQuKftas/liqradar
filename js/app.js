@@ -125,7 +125,7 @@ async function boot() {
 
 /* ------------------------------------------------------------------ series */
 
-/** The Coingecko closes for this asset: a live fetch if one landed, otherwise the bundled file. */
+/** The Coingecko daily prices for this asset: a live fetch if one landed, otherwise the bundled file. */
 function coingeckoSeries(asset) {
   if (CG_LIVE && CG_LIVE.symbol === asset) return { ...CG_LIVE, live: true };
   const bundled = CG_BUNDLED && CG_BUNDLED[asset];
@@ -140,7 +140,7 @@ function coingeckoSeries(asset) {
 }
 
 /**
- * The series the verdict is computed on: Coingecko's daily closes when present (it always is,
+ * The series the verdict is computed on: Coingecko's daily prices when present (it always is,
  * bundled), with the OKX daily candles as the fallback and as the intraday stress test.
  */
 function primarySeries(asset) {
@@ -150,7 +150,7 @@ function primarySeries(asset) {
       days: M.candlesFromCloses(cg.closes),
       symbol: asset,
       source: "Coingecko API",
-      granularity: "closes",
+      granularity: "prices",
       from: cg.from,
       to: cg.to,
       fetchedAt: cg.at,
@@ -342,7 +342,7 @@ function updateSourcePill() {
   if (PRICE) bits.push(`price: ${PRICE.source}`);
   if (CG_ERROR) bits.push(`coingecko refresh: ${CG_ERROR}`);
   const short = [
-    series ? `${series.source === "Coingecko API" ? "Coingecko closes" : `${series.source} candles`}${series.live ? " · live" : ""}` : "no series",
+    series ? `${series.source === "Coingecko API" ? "Coingecko daily prices" : `${series.source} candles`}${series.live ? " · live" : ""}` : "no series",
     liveVenues.length ? `${liveVenues.length} venues live` : "snapshot only",
     PRICE ? `price: ${PRICE.source === "Coingecko API" ? "Coingecko" : "live"}` : "",
   ].filter(Boolean).join(" · ");
@@ -399,7 +399,7 @@ function compute() {
     ? M.gbmProbability({ distance: verdictRow.calc.distance, sigma, horizonDays: state.horizon })
     : null;
 
-  // The stricter test: the same distance measured to OKX's intraday highs/lows instead of Coingecko's closes.
+  // The stricter test: the same distance measured to OKX's intraday highs/lows instead of Coingecko's daily prices.
   let stress = null;
   const okxCandles = CANDLES[state.asset];
   if (series && series.kind === "coingecko" && okxCandles && verdictRow && verdictRow.calc.distance != null) {
@@ -456,7 +456,7 @@ function renderVerdict(result) {
   $("#prob").textContent = p == null ? "—" : String(Math.round(p * 100));
   $("#prob-caption").textContent = alreadyLiquidatable
     ? `liquidatable at its entry price on ${v.name}, so every past window counts as a hit — the leverage is above what this market's maintenance margin allows`
-    : `chance ${state.asset} moved ${fmtPct(row.calc.distance)} against a ${state.side} within ${state.horizon} day${state.horizon > 1 ? "s" : ""} — ${row.prob ? row.prob.hits : 0} of ${row.prob ? row.prob.windows : 0} completed windows in Coingecko's daily closes`;
+    : `chance ${state.asset} moved ${fmtPct(row.calc.distance)} against a ${state.side} within ${state.horizon} day${state.horizon > 1 ? "s" : ""} — ${row.prob ? row.prob.hits : 0} of ${row.prob ? row.prob.windows : 0} completed windows in Coingecko's daily prices`;
   const badge = $("#risk-badge");
   badge.textContent = band.label;
   badge.dataset.tone = band.tone;
@@ -472,7 +472,7 @@ function renderVerdict(result) {
   });
   $("#verdict-line").textContent = sentence +
     (result.stress && result.stress.probability != null
-      ? ` Counting intraday wicks on OKX candles instead of closes, it is ${Math.round(result.stress.probability * 100)}% — the stricter of the two numbers.`
+      ? ` Counting intraday wicks on OKX daily highs and lows instead of daily prices, it is ${Math.round(result.stress.probability * 100)}% — the stricter of the two numbers.`
       : "");
 
   $("#liq-price").textContent = row.calc.liquidation == null ? "—" : fmtPrice(row.calc.liquidation);
@@ -606,12 +606,12 @@ function renderEvidence(result) {
 
   const sigma = result.sigma;
   $("#model-note").textContent =
-    `Headline and chart: ${result.series.days.length} ${result.series.source} daily ${result.series.granularity} (${result.series.from} to ${result.series.to}), close to close. ` +
+    `Headline and chart: ${result.series.days.length} ${result.series.source} daily ${result.series.granularity}, one per day at 00:00 UTC (${result.series.from} to ${result.series.to}), measured day to day. ` +
     (result.stress
       ? `The stress test re-runs the same distance against OKX's daily highs and lows, so it counts the wicks that liquidate you and then close back above your line — usually the larger number. `
       : ``) +
     `Gaussian benchmark uses the last 30 days of realised volatility (annualised σ ${sigma == null ? "—" : fmtPct(sigma)}) and no drift: 2·Φ(−d / σ√T). ` +
-    `It is shown because it is what most calculators assume — the gap between the rows is the part of risk that model leaves out.` +
+    `It is a reference point, not a verdict: on some assets it lands above the past-year count and on others below, so no single model is reliably the cautious one.` +
     (CG_ERROR ? ` Coingecko live refresh failed (${CG_ERROR}); the bundled Coingecko series answered.` : "");
 
   if (prob) {
@@ -636,16 +636,16 @@ function renderSources(result) {
   // 1. Coingecko — the series the headline is computed from, and the live price source.
   if (series.kind === "coingecko") {
     const cg = el("div", "src-venue");
-    const head = el("h4", null, `Coingecko · ${series.symbol} daily closes — the primary series`);
+    const head = el("h4", null, `Coingecko · ${series.symbol} daily prices — the primary series`);
     head.append(el("span", `pill ${series.live ? "live" : "documented"}`, series.live
       ? `live ${new Date(series.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
       : "bundled"));
     cg.append(head);
     cg.append(el("p", "micro",
-      `${series.days.length} daily closes from Coingecko API, ${series.from} to ${series.to}, ` +
+      `${series.days.length} daily prices from Coingecko API, one per day at 00:00 UTC, ${series.from} to ${series.to}, ` +
       `${series.live ? "fetched live in this browser" : `bundled ${series.fetchedAt}`}. ` +
       "Each close becomes a daily candle (open = high = low = close), so the headline frequency is a " +
-      "close-to-close count. " +
+      "day-to-day count. " +
       (series.live ? "" : "Regenerate with scripts/fetch_coingecko.py; a key only lifts the rate limit.")));
     const endpoint = el("p", "micro");
     endpoint.append(
@@ -741,7 +741,7 @@ function saveCard() {
     horizon: state.horizon,
     windows: row.prob ? row.prob.windows : 0,
     liqLabel: row.calc.liquidation == null ? "—" : fmtPrice(row.calc.liquidation),
-    footnote: `Past-year frequency from ${LAST.series.source} daily closes · ${LAST.series.from} to ${LAST.series.to}` + (LAST.series.kind === "coingecko" ? " · data provided by Coingecko" : ""),
+    footnote: `Past-year frequency from ${LAST.series.source} daily prices · ${LAST.series.from} to ${LAST.series.to}` + (LAST.series.kind === "coingecko" ? " · data provided by Coingecko" : ""),
   });
   canvas.toBlob((blob) => {
     if (!blob) {
@@ -763,7 +763,7 @@ function saveCard() {
 /* ------------------------------------------------------------------ coingecko */
 
 /**
- * Ask Coingecko for this asset's 365 daily closes. No key needed; a key only raises the limit.
+ * Ask Coingecko for this asset's 365 daily prices. No key needed; a key only raises the limit.
  * On success the live series replaces the bundled one for this session (cached 12 h). On failure
  * the bundled series keeps answering and the page records why.
  */

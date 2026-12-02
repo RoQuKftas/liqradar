@@ -12,9 +12,9 @@ returns:
 |---|---|
 | **Liquidation price** | Solved from the venue's maintenance margin and fees, so `equity(P) = requirement(P)` exactly |
 | **Distance to liquidation** | The move against you, as a percentage of entry |
-| **P(liquidation within N days)** | The share of completed N-day windows in the past year in which price moved at least that far against your side — computed on **Coingecko's 365 daily closes**, with an **intraday stress test** on OKX's daily highs and lows printed beside it |
+| **P(liquidation within N days)** | The share of completed N-day windows in the past year in which price moved at least that far against your side — computed on **Coingecko's 365 daily prices** (one price per day, 00:00 UTC), with an **intraday stress test** on OKX's daily highs and lows printed beside it |
 | **Venue comparison** | The same position priced on six Solana perp venues, each with its own maintenance margin and fees |
-| **Evidence** | A histogram of every past window, the worst case, and a Gaussian benchmark to show what the simple model misses |
+| **Evidence** | A histogram of every past window, the worst case, and a Gaussian benchmark for comparison |
 | **Share card** | A PNG of the verdict, drawn on a canvas |
 
 No account, no wallet, no server, no build step, and no API key: the Coingecko series ships with the
@@ -68,13 +68,14 @@ and re-runs all 70 conformance cases plus 8 invariants in your browser.
 ## How Coingecko API is used
 
 Coingecko is the primary data path, not decoration. The number in the verdict is computed from Coingecko's
-365 daily closes, and the live spot price is Coingecko's.
+365 daily prices, and the live spot price is Coingecko's.
 
 | Call | Where | What it drives |
 |---|---|---|
-| `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily` | `js/data.js → coingeckoCloses()`; bundled copy in `js/data/coingecko.json`, written by `scripts/fetch_coingecko.py` | The 365 daily closes the frequency test runs on. Every close becomes a daily candle (`Math.candlesFromCloses`), so P(hit) is a close-to-close count on Coingecko data. `tests/run_tests.py` proves that path reproduces the close-only frequency exactly |
+| `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily` | `js/data.js → coingeckoCloses()`; bundled copy in `js/data/coingecko.json`, written by `scripts/fetch_coingecko.py` | The 365 daily prices the frequency test runs on — one price per day at 00:00 UTC. Each price becomes a daily candle (`Math.candlesFromCloses`), so P(hit) is a day-to-day count on Coingecko data. `tests/run_tests.py` proves that path reproduces the close-only frequency exactly |
 | `GET /simple/price?ids=…&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true` | `js/data.js → coingeckoPrice()` | The live spot price, the 24 h change printed under the inputs, and the “Use live price” entry |
 
+The series is daily: Coingecko returns one price per day at 00:00 UTC, not an intraday close.
 The app degrades honestly in both directions. On load it asks Coingecko for a fresh 365-day series; if
 that call is rate-limited or offline, the bundled Coingecko series — fetched 2026-12-02, shipped in the
 repository — answers instead, and the sources panel says which one was used. If the asset has no Coingecko
@@ -108,7 +109,7 @@ number, in the sources panel beside the endpoint and fetch time, and in the foot
 
 | Layer | Source | File |
 |---|---|---|
-| 365 daily closes per asset (the headline series) | **Coingecko API** `/coins/{id}/market_chart`, keyless, also refreshed live in the browser | `js/data/coingecko.json`, built by `scripts/fetch_coingecko.py` |
+| 365 daily prices per asset, 00:00 UTC (the headline series) | **Coingecko API** `/coins/{id}/market_chart`, keyless, also refreshed live in the browser | `js/data/coingecko.json`, built by `scripts/fetch_coingecko.py` |
 | 365 daily OHLC per asset (the intraday stress test) | OKX v5 `/market/candles` (no key) | `js/data/candles.json`, built by `scripts/fetch_candles.py` |
 | Maintenance margin, fees, liquidation rules | Each venue's own documentation, quoted verbatim with the URL | `js/data/venues.json` |
 | Live per-market parameters | Phoenix and Pacifica public APIs | read at page load, 5-minute cache |
@@ -124,7 +125,7 @@ flattering one.
 Everything in this repository was written inside the Long Tail build window: the first commit is
 2026-12-02 21:50 KST, the second 2026-12-03. The Coingecko-first build added on 3 December:
 
-- `scripts/fetch_coingecko.py` and `js/data/coingecko.json` — six assets × 365 Coingecko daily closes,
+- `scripts/fetch_coingecko.py` and `js/data/coingecko.json` — six assets × 365 Coingecko daily prices,
   with the endpoint, fetch time and attribution stored next to the data.
 - `js/data.js` — Coingecko as the primary series and price source, live refresh with a 12 h cache,
   demo/paid key routing, and honest fallbacks (OKX → Jupiter → Coinbase).
@@ -143,7 +144,7 @@ js/math.js              liquidation price, empirical frequency, GBM, volatility 
 js/data.js              Coingecko series and price, live venue parameters, OKX candles
 js/chart.js             canvas histogram and share card
 js/app.js               state, rendering, URL sync
-js/data/coingecko.json  365 daily closes × 6 assets (Coingecko) — the headline series
+js/data/coingecko.json  365 daily prices × 6 assets (Coingecko) — the headline series
 js/data/candles.json    365 daily OHLC × 6 assets (OKX) — the stress test
 js/data/venues.json     six venues with citations, caveats and verification status
 tests/index.html        in-browser test runner (imports js/math.js)
@@ -161,9 +162,10 @@ CREDITS.md              data attribution and licences
 ## Limits, stated on the page itself
 
 - P(hit) is a **frequency in the past year**, not a forecast. One year is one sample.
-- The headline number counts **daily closes**, which is what Coingecko serves for a full year. Intraday
-  wicks liquidate positions that later close back above the line, so the page also runs the same test on
-  OKX's daily highs and lows and prints that number beside the headline — usually the larger one.
+- The headline number counts **daily prices** (one per day at 00:00 UTC), which is what Coingecko's
+  market_chart serves for a full year. Intraday wicks liquidate positions that later close back above the
+  line, so the page also runs the same test on OKX's daily highs and lows and prints that number beside the
+  headline — never lower, and 10 to 16 points higher on the six assets carried here.
 - Funding and borrow fees are shown but not compounded into the liquidation price; the venue's partial
   liquidation sizing, oracle confidence bands and cross-margin collateral haircuts are described, not
   modelled.
