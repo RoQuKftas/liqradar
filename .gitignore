@@ -1,0 +1,7 @@
+# nothing here is generated at build time; this is a static site
+__pycache__/
+*.pyc
+.env
+.DS_Store
+.tmpdata/
+node_modules/

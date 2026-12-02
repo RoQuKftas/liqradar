@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LiqRadar — engine tests</title>
+<meta name="theme-color" content="#060a12" />
+<link rel="stylesheet" href="../css/style.css" />
+<style>
+  .test-head { padding: 2.4rem 0 0.4rem; }
+  .run-summary { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin: 1rem 0 1.4rem; }
+  .counter { font-family: var(--mono); font-size: 2.4rem; letter-spacing: -0.03em; }
+  .counter.pass { color: var(--low); }
+  .counter.fail { color: var(--extreme); }
+  .groups { display: grid; gap: 0.6rem; }
+  .group { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  .group > summary { cursor: pointer; padding: 0.7rem 0.9rem; font-family: var(--mono); font-size: 0.84rem; display: flex; justify-content: space-between; gap: 1rem; }
+  .group > summary:hover { background: rgba(255,255,255,0.03); }
+  .rows { max-height: 340px; overflow: auto; border-top: 1px solid var(--line-soft); }
+  .row { display: grid; grid-template-columns: 22px 1fr auto; gap: 0.6rem; padding: 0.35rem 0.9rem; font-family: var(--mono); font-size: 0.76rem; border-bottom: 1px solid var(--line-soft); }
+  .row:last-child { border-bottom: 0; }
+  .row .mark { font-weight: 700; }
+  .row.ok .mark { color: var(--low); }
+  .row.bad { background: rgba(255,95,95,0.08); }
+  .row.bad .mark { color: var(--extreme); }
+  .row .detail { color: var(--ink-3); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42vw; }
+  .meta { font-family: var(--mono); font-size: 0.74rem; color: var(--ink-3); }
+  code { font-family: var(--mono); font-size: 0.85em; color: var(--accent); }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".35"/>
+        <circle cx="16" cy="16" r="7.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".6"/>
+        <path d="M16 16 L27 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="2.1" fill="currentColor"/>
+      </svg>
+      <span class="wordmark">Liq<span>Radar</span></span>
+    </div>
+    <nav class="topnav"><a href="../index.html">← Back to the app</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="test-head">
+    <p class="eyebrow">Engine verification</p>
+    <h1 style="font-size:clamp(1.7rem,3.4vw,2.4rem);margin:0 0 .6rem;letter-spacing:-.02em;">Every number this app prints, tested in your browser</h1>
+    <p class="section-sub">The same conformance cases that <code>tests/run_tests.py</code> checks in Python are re-run here
+      against the exact <code>js/math.js</code> this site loads, plus invariants that hold for any correct implementation.
+      No mocking, no build step: this page imports the production module.</p>
+    <div class="run-summary">
+      <span class="counter pass" id="pass-count">0</span>
+      <span class="meta">passed</span>
+      <span class="counter fail" id="fail-count" style="display:none">0</span>
+      <span class="meta" id="fail-label" style="display:none">failed</span>
+      <span class="meta" id="status">running…</span>
+    </div>
+    <p class="meta" id="source-note">Loading tests/cases.json…</p>
+  </section>
+
+  <section class="groups" id="groups" aria-live="polite"></section>
+
+  <section class="section method">
+    <h2>How these were produced</h2>
+    <div class="method-grid">
+      <div>
+        <h3>Independent oracles</h3>
+        <p>The Python suite solves every liquidation price a second time by bisection on
+          <code>equity(P) − requirement(P)</code>, counts every empirical hit by brute force, and
+          reproduces the worked examples and published formulas of Velocity, Jupiter and Pacifica.
+          The browser cases inherit those expectations.</p>
+      </div>
+      <div>
+        <h3>Two runtimes, one answer</h3>
+        <p>Python and JavaScript both compute the same case table to 1e-9 relative tolerance. A
+          difference means one implementation drifted, which is exactly what this page is for.</p>
+      </div>
+      <div>
+        <h3>What is not tested</h3>
+        <p>Venue engines themselves: their partial-liquidation sizing, oracle bands and cross-margin
+          haircuts are documented per venue but not modelled. This page tests LiqRadar's arithmetic,
+          not the venues'.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer"><div class="wrap footer-inner">
+  <p class="micro">LiqRadar engine tests · MIT · <a href="https://github.com/RoQuKftas/liqradar" rel="noreferrer">source</a></p>
+  <p class="micro" id="build-stamp"></p>
+</div></footer>
+
+<script type="module">
+import * as M from "../js/math.js";
+
+const results = [];
+const groups = new Map();
+
+function record(group, id, ok, detail = "") {
+  results.push({ id, ok });
+  if (!groups.has(group)) groups.set(group, []);
+  groups.get(group).push({ id, ok, detail });
+}
+
+function matches(got, expected, tol = 1e-9) {
+  if (expected === null) return got === null || got === undefined;
+  if (Array.isArray(expected)) {
+    return Array.isArray(got) && got.length === expected.length && expected.every((e, i) => matches(got[i], e, tol));
+  }
+  if (typeof expected === "object") {
+    return got != null && Object.keys(expected).every((k) => matches(got[k], expected[k], tol));
+  }
+  if (typeof expected === "string") return got === expected;
+  if (typeof got !== "number" || !isFinite(got)) return false;
+  const scale = Math.max(1, Math.abs(got), Math.abs(expected));
+  return Math.abs(got - expected) <= tol * scale;
+}
+
+const CALLS = {
+  liquidationPrice: (a) => M.liquidationPrice({ entry: a.entry, leverage: a.leverage, side: a.side || "long", mmr: a.mmr || 0, entryFeeRate: a.entryFeeRate || 0, exitFeeRate: a.exitFeeRate || 0 }),
+  liquidationPriceLinear: (a) => M.liquidationPriceLinear({ entry: a.entry, leverage: a.leverage, side: a.side || "long", mmr: a.mmr || 0, feeRate: a.feeRate || 0 }),
+  distanceToLiquidation: (a) => M.distanceToLiquidation({ entry: a.entry, liquidation: a.liquidation, side: a.side || "long" }),
+  positionSize: (a) => M.positionSize({ entry: a.entry, leverage: a.leverage, collateral: a.collateral }),
+  empiricalProbability: (a) => M.empiricalProbability(a.days, { side: a.side || "long", distance: a.distance, horizon: a.horizon || 7 }),
+  empiricalFromCloses: (a) => M.empiricalFromCloses(a.closes, { side: a.side || "long", distance: a.distance, horizon: a.horizon || 7 }),
+  realizedVol: (a) => M.realizedVol(a.days, a.window || 30),
+  gbmProbability: (a) => M.gbmProbability({ distance: a.distance, sigma: a.sigma, horizonDays: a.horizonDays || 7 }),
+  riskBand: (a) => M.riskBand(a.p),
+  liquidationForVenue: (a) => M.liquidationForVenue({ entry: a.entry, leverage: a.leverage, side: a.side, collateral: a.collateral, venue: a.venue }),
+  verdictSentence: (a) => M.verdictSentence({ asset: a.asset, side: a.side, leverage: a.leverage, distance: a.distance, probability: a.probability, horizon: a.horizon }),
+};
+
+const GROUP_NAMES = {
+  liq: "Liquidation price across the six venues' real parameters",
+  dist: "Distance to liquidation",
+  linear: "The linear approximation the brief starts from",
+  size: "Position size and notional",
+  emp: "Empirical frequency (vs brute force in Python)",
+  empcloses: "Close-only frequency (Coingecko cross-check path)",
+  vol: "Realised volatility",
+  gbm: "Gaussian benchmark",
+  band: "Risk bands",
+  venue: "Per-venue cost model",
+  verdict: "Verdict sentence",
+};
+
+function groupFor(id) {
+  const prefix = id.split("-")[0];
+  return GROUP_NAMES[prefix] || "Other";
+}
+
+async function run() {
+  const status = document.getElementById("status");
+  let cases = null;
+  try {
+    const res = await fetch("cases.json", { cache: "no-store" });
+    cases = await res.json();
+  } catch (err) {
+    status.textContent = "cases.json could not be loaded: " + err.message;
+    return;
+  }
+  document.getElementById("source-note").textContent =
+    `${cases.cases.length} conformance cases · ${cases.generatedBy} · engine ${cases.engine}`;
+
+  for (const c of cases.cases) {
+    const args = {};
+    for (const [k, v] of Object.entries(c.args)) args[k] = v && v.$ref ? cases.datasets[v.$ref] : v;
+    let ok = false;
+    let detail = "";
+    try {
+      const got = CALLS[c.fn](args);
+      ok = matches(got, c.expected, c.tol ?? 1e-9);
+      if (!ok) detail = `${JSON.stringify(got).slice(0, 60)} ≠ ${JSON.stringify(c.expected).slice(0, 60)}`;
+    } catch (err) {
+      detail = String(err);
+    }
+    record(groupFor(c.id), c.id, ok, detail);
+  }
+
+  // Invariants that any correct implementation must satisfy.
+  const days = cases.datasets.synthetic;
+  const inv = (id, fn) => {
+    let ok = false;
+    let detail = "";
+    try { ok = Boolean(fn()); } catch (err) { detail = String(err); }
+    record("Invariants", id, ok, detail);
+  };
+  inv("long liquidation is below entry for leverage above 1", () => {
+    const liq = M.liquidationPrice({ entry: 100, leverage: 10, side: "long", mmr: 0.002 });
+    return liq < 100 && liq > 0;
+  });
+  inv("short liquidation is above entry", () => M.liquidationPrice({ entry: 100, leverage: 10, side: "short", mmr: 0.002 }) > 100);
+  inv("more leverage is closer to liquidation", () => {
+    const a = M.distanceToLiquidation({ entry: 100, liquidation: M.liquidationPrice({ entry: 100, leverage: 5, side: "long", mmr: 0.002 }), side: "long" });
+    const b = M.distanceToLiquidation({ entry: 100, liquidation: M.liquidationPrice({ entry: 100, leverage: 20, side: "long", mmr: 0.002 }), side: "long" });
+    return a > b;
+  });
+  inv("higher maintenance margin is closer to liquidation", () => {
+    const a = M.liquidationPrice({ entry: 100, leverage: 10, side: "long", mmr: 0.001 });
+    const b = M.liquidationPrice({ entry: 100, leverage: 10, side: "long", mmr: 0.01 });
+    return b > a; // a higher requirement liquidates a long at a higher price, i.e. sooner
+  });
+  inv("empirical probability is a fraction", () => {
+    const p = M.empiricalProbability(days, { side: "long", distance: 0.02, horizon: 7 });
+    return p.probability >= 0 && p.probability <= 1 && p.windows > 0;
+  });
+  inv("GBM probability is a fraction", () => {
+    const p = M.gbmProbability({ distance: 0.05, sigma: 0.8, horizonDays: 7 });
+    return p >= 0 && p <= 1;
+  });
+  inv("normal CDF is monotone and centred", () => M.normalCdf(-1) < M.normalCdf(0) && M.normalCdf(0) > 0.4999 && M.normalCdf(0) < 0.5001);
+  inv("risk band thresholds are ordered", () => M.riskBand(0.01).key === "low" && M.riskBand(0.5).key === "extreme");
+
+  render();
+}
+
+function render() {
+  const pass = results.filter((r) => r.ok).length;
+  const fail = results.length - pass;
+  document.getElementById("pass-count").textContent = String(pass);
+  const failEl = document.getElementById("fail-count");
+  const failLabel = document.getElementById("fail-label");
+  if (fail) {
+    failEl.style.display = "";
+    failLabel.style.display = "";
+    failEl.textContent = String(fail);
+  }
+  document.getElementById("status").textContent = fail ? `${results.length} assertions, ${fail} failing` : `all ${results.length} assertions passed`;
+  document.getElementById("build-stamp").textContent = `run ${new Date().toISOString()}`;
+
+  const box = document.getElementById("groups");
+  box.replaceChildren();
+  for (const [group, rows] of groups) {
+    const failed = rows.filter((r) => !r.ok).length;
+    const details = document.createElement("details");
+    details.className = "group";
+    details.open = failed > 0;
+    const summary = document.createElement("summary");
+    summary.innerHTML = `<span>${group}</span><span>${rows.length - failed}/${rows.length} ${failed ? "✗" : "✓"}</span>`;
+    details.append(summary);
+    const list = document.createElement("div");
+    list.className = "rows";
+    for (const row of rows) {
+      const line = document.createElement("div");
+      line.className = "row " + (row.ok ? "ok" : "bad");
+      line.innerHTML = `<span class="mark">${row.ok ? "✓" : "✗"}</span><span>${row.id}</span><span class="detail">${row.detail || ""}</span>`;
+      list.append(line);
+    }
+    details.append(list);
+    box.append(details);
+  }
+}
+
+run();
+</script>
+</body>
+</html>

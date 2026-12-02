@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LiqRadar — will your Solana perp survive the week?</title>
+<meta name="description" content="Before you open a Solana perpetual: how far is your liquidation, and how often has the market actually moved that far within a week? Cited venue parameters, empirical probabilities, no account." />
+<meta name="theme-color" content="#060a12" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="css/style.css" />
+<script>
+  /* Records page errors so a broken build is visible without a console (and for the verification note). */
+  window.__liqradarDiagnostics = [];
+  addEventListener("error", (e) => window.__liqradarDiagnostics.push(String(e.message || e.error)));
+  addEventListener("unhandledrejection", (e) => window.__liqradarDiagnostics.push("rejection: " + String(e.reason)));
+</script>
+<meta property="og:title" content="LiqRadar — Solana perp liquidation risk" />
+<meta property="og:description" content="Your liquidation price, the distance to it, and how often this asset moved that far in a week over the past year. Five venues, cited parameters." />
+<meta property="og:type" content="website" />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"LiqRadar","applicationCategory":"FinanceApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Empirical liquidation-risk calculator for Solana perpetual futures, with cited venue parameters."}
+</script>
+</head>
+<body>
+<a class="skip" href="#position">Skip to the position inputs</a>
+
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".35"/>
+        <circle cx="16" cy="16" r="7.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".6"/>
+        <path d="M16 16 L27 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="2.1" fill="currentColor"/>
+      </svg>
+      <span class="wordmark">Liq<span>Radar</span></span>
+    </div>
+    <nav class="topnav" aria-label="Sections">
+      <a href="#position">Position</a>
+      <a href="#verdict">Verdict</a>
+      <a href="#compare">Venues</a>
+      <a href="#evidence">Evidence</a>
+      <a href="tests/index.html">Tests</a>
+    </nav>
+    <div class="source-pill" id="source-pill" title="Data sources used on this page">
+      <span class="dot"></span><span id="source-text">Loading data…</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== HERO ===================== -->
+  <section class="hero wrap">
+    <p class="eyebrow">Solana perpetual futures · liquidation risk</p>
+    <h1>Ten times leverage. A nine percent drop. <em>How often does that happen in a week?</em></h1>
+    <p class="lede">
+      Every liquidation calculator shows you a price. LiqRadar shows the price, the distance to it,
+      and the frequency with which this asset actually travelled that far inside seven days over the
+      past year — from daily candles, with every fee and margin figure quoted from the venue that
+      charges it.
+    </p>
+    <p class="hero-note">
+      <strong>It is not a forecast.</strong> It is a count of past weeks that would have liquidated you,
+      printed next to a Gaussian benchmark so you can see how much the simple model misses.
+    </p>
+  </section>
+
+  <!-- ===================== APP ===================== -->
+  <section class="wrap app" id="app" aria-busy="true">
+    <form class="panel input-panel" id="position" autocomplete="off">
+      <h2 class="panel-title">Your position</h2>
+
+      <fieldset class="field">
+        <legend>Asset</legend>
+        <div class="chips" id="asset-chips" role="radiogroup" aria-label="Asset"></div>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Direction</legend>
+        <div class="segmented" role="radiogroup" aria-label="Direction">
+          <button type="button" class="seg is-on" data-side="long" role="radio" aria-checked="true">Long</button>
+          <button type="button" class="seg" data-side="short" role="radio" aria-checked="false">Short</button>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="leverage">Leverage <output id="leverage-out">10×</output></label>
+        <input type="range" id="leverage" min="1" max="50" step="0.5" value="10" />
+        <div class="range-scale"><span>1×</span><span>10×</span><span>25×</span><span>50×</span></div>
+      </div>
+
+      <div class="field pair">
+        <div>
+          <label for="entry">Entry price <span class="unit">USD</span></label>
+          <input type="number" id="entry" inputmode="decimal" step="any" min="0" />
+          <button type="button" class="ghost small" id="use-price">Use live price</button>
+        </div>
+        <div>
+          <label for="collateral">Collateral <span class="unit">USDC</span></label>
+          <input type="number" id="collateral" inputmode="decimal" step="any" min="1" value="500" />
+        </div>
+      </div>
+
+      <div class="field pair">
+        <div>
+          <label for="venue">Verdict venue</label>
+          <select id="venue"></select>
+        </div>
+        <div>
+          <label for="horizon">Horizon</label>
+          <select id="horizon">
+            <option value="1">1 day</option>
+            <option value="7" selected>7 days</option>
+            <option value="30">30 days</option>
+          </select>
+        </div>
+      </div>
+
+      <p class="hint" id="price-hint">Fetching the latest price…</p>
+
+      <details class="settings">
+        <summary>Data settings</summary>
+        <label for="cg-key">Coingecko API key <span class="unit">optional</span></label>
+        <input type="text" id="cg-key" placeholder="CG-… (stored in this browser only)" spellcheck="false" />
+        <p class="hint">With a key, LiqRadar adds a live Coingecko price and re-runs the frequency test on
+          Coingecko's own 365-day close series as an independent check. Without one, it uses the bundled
+          daily candles and the keyless price APIs.</p>
+      </details>
+    </form>
+
+    <!-- ===================== VERDICT ===================== -->
+    <section class="panel verdict-panel" id="verdict" aria-live="polite">
+      <div class="verdict-head">
+        <p class="eyebrow" id="verdict-eyebrow">Verdict</p>
+        <div class="badge" id="risk-badge">—</div>
+      </div>
+
+      <div class="big-stat">
+        <div class="big-number"><span id="prob">—</span><span class="pct">%</span></div>
+        <p class="big-caption" id="prob-caption">chance the market moved this far against you inside the horizon</p>
+      </div>
+
+      <p class="verdict-line" id="verdict-line">Enter a position to see the verdict.</p>
+
+      <dl class="stat-grid">
+        <div><dt>Liquidation price</dt><dd id="liq-price">—</dd></div>
+        <div><dt>Distance to liquidation</dt><dd id="liq-distance">—</dd></div>
+        <div><dt>Position notional</dt><dd id="notional">—</dd></div>
+        <div><dt>Fee cost (open + close)</dt><dd id="fee-cost">—</dd></div>
+        <div><dt>Funding estimate / week</dt><dd id="funding-est">—</dd></div>
+        <div><dt>If liquidated you lose</dt><dd id="liquidation-loss">—</dd></div>
+      </dl>
+
+      <div class="verdict-foot">
+        <p id="verdict-source" class="micro">—</p>
+        <div class="actions">
+          <button type="button" class="primary" id="share-btn">Save result card</button>
+          <button type="button" class="ghost" id="compare-jump">Compare venues</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===================== COMPARE ===================== -->
+  <section class="wrap section" id="compare">
+    <div class="section-head">
+      <div>
+        <h2>The same trade on six Solana venues</h2>
+        <p class="section-sub">Identical entry, leverage and collateral. Each venue's own maintenance margin
+          and fees change where you get liquidated and what the attempt costs.</p>
+      </div>
+      <div class="legend" id="compare-legend"></div>
+    </div>
+    <div class="table-scroll">
+      <table class="compare" id="compare-table">
+        <caption class="sr-only">Liquidation price, distance, maintenance margin, fees and week-one cost per venue</caption>
+        <thead>
+          <tr>
+            <th scope="col">Venue</th>
+            <th scope="col">Liquidation</th>
+            <th scope="col">Distance</th>
+            <th scope="col">Maintenance margin</th>
+            <th scope="col">Taker fee</th>
+            <th scope="col" id="cost-head">7-day cost</th>
+            <th scope="col">Read</th>
+          </tr>
+        </thead>
+        <tbody id="compare-body"></tbody>
+      </table>
+    </div>
+    <div class="callouts" id="callouts"></div>
+  </section>
+
+  <!-- ===================== EVIDENCE ===================== -->
+  <section class="wrap section" id="evidence">
+    <div class="section-head">
+      <div>
+        <h2>Where the probability comes from</h2>
+        <p class="section-sub">Every completed <span id="evidence-horizon">7</span>-day window in the last year:
+          how far price moved against this side, measured from that day's close to the lowest low
+          (highest high for a short) of the following days. Your liquidation distance is the line.</p>
+      </div>
+    </div>
+
+    <div class="evidence-grid">
+      <figure class="panel chart-panel">
+        <canvas id="histogram" width="720" height="360" role="img"
+          aria-label="Histogram of adverse price moves over the horizon with your liquidation distance marked"></canvas>
+        <figcaption id="chart-caption" class="micro">Loading candles…</figcaption>
+      </figure>
+
+      <div class="panel stats-panel">
+        <h3>Distribution</h3>
+        <dl class="stat-grid tight">
+          <div><dt>Windows tested</dt><dd id="win-count">—</dd></div>
+          <div><dt>Windows that would liquidate you</dt><dd id="win-hits">—</dd></div>
+          <div><dt>Median adverse move</dt><dd id="med-move">—</dd></div>
+          <div><dt>Worst window</dt><dd id="worst-move">—</dd></div>
+        </dl>
+        <h3>Two models, side by side</h3>
+        <table class="mini">
+          <thead><tr><th>Method</th><th>P(hit)</th></tr></thead>
+          <tbody>
+            <tr><td>Empirical (past year, wicks)</td><td id="model-emp">—</td></tr>
+            <tr><td>Empirical (Coingecko closes)</td><td id="model-cg">—</td></tr>
+            <tr><td>Gaussian benchmark</td><td id="model-gbm">—</td></tr>
+          </tbody>
+        </table>
+        <p class="micro" id="model-note">—</p>
+      </div>
+    </div>
+
+    <div class="panel sources-panel">
+      <h3>Parameters and their sources</h3>
+      <p class="section-sub">Each number the calculator used, the document it came from, and whether it was
+        verified live, quoted, or left marked as unverified.</p>
+      <div id="sources"></div>
+    </div>
+  </section>
+
+  <!-- ===================== METHOD ===================== -->
+  <section class="wrap section method">
+    <h2>Full disclosure</h2>
+    <div class="method-grid">
+      <div>
+        <h3>What the number is</h3>
+        <p>The share of completed windows in the bundled 365 daily candles where price moved at least your
+          liquidation distance against your side. A long is measured to the lowest low of the following days;
+          a short to the highest high. It is a frequency in one year of data.</p>
+      </div>
+      <div>
+        <h3>What it is not</h3>
+        <p>Not a probability of the future, not advice, and not a guarantee in either direction. One year is
+          one sample: a quiet year understates, a violent year overstates, and the next week is not a
+          random draw from last year.</p>
+      </div>
+      <div>
+        <h3>What is left out</h3>
+        <p>Funding and borrow fees are shown but not compounded into the liquidation price; partial
+          liquidation rules, oracle confidence bands and cross-margin collateral haircuts are described per
+          venue rather than modelled. Where a venue does not publish a value, the cell says unverified
+          instead of guessing.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div>
+      <p class="wordmark small">Liq<span>Radar</span></p>
+      <p class="micro">Static site. No account, no wallet, no server. Prices from Jupiter, OKX and Coinbase;
+        candles from OKX; optional market data from Coingecko. Not investment advice.</p>
+    </div>
+    <nav class="footer-nav" aria-label="Footer">
+      <a href="tests/index.html">Engine tests</a>
+      <a href="https://github.com/RoQuKftas/liqradar" rel="noreferrer">Source</a>
+      <a href="#evidence">Method</a>
+    </nav>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

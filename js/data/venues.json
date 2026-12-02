@@ -1,0 +1,321 @@
+{
+  "meta": {
+    "readAt": "2026-12-02T21:40:00Z",
+    "note": "Every fee and margin figure below is either read live from the venue's own public API or quoted from the venue's own documentation at the URL given. Where a venue sets a value per market and does not publish it, the figure is marked unverified and the UI says so instead of inventing one.",
+    "statusLegend": {
+      "live": "read from the venue's public API on page load (falls back to the snapshot below)",
+      "documented": "quoted from the venue's own documentation",
+      "range": "documentation gives a range; LiqRadar uses the widest risk (the largest maintenance margin)",
+      "unverified": "set per market by the venue and not published; the figure shown is the venue's own documented example, not this market's live value"
+    }
+  },
+  "venues": [
+    {
+      "slug": "velocity",
+      "name": "Velocity",
+      "formerly": "Drift Protocol",
+      "appUrl": "https://app.velocity.exchange",
+      "docsUrl": "https://docs.velocity.exchange",
+      "takerFeeBps": 4,
+      "makerFeeBps": -0.25,
+      "feeStatus": "documented",
+      "feeNote": "4 bps base tier; 3 bps above $5M and 2 bps above $80M 30-day volume. A market may add up to 10 bps on top.",
+      "maxLeverage": 80,
+      "maintenanceMarginFraction": 0.03,
+      "mmrStatus": "unverified",
+      "mmrNote": "Maintenance ratio is set per market on-chain and is not published on the docs site. 3% is the ratio the venue's own liquidation worked example uses.",
+      "liquidationModel": "fee",
+      "liquidationFeePct": null,
+      "liquidationNote": "Partial liquidation toward requirement + 2% of notional. Three admin-set fees (liquidator, insurance fund, protocol) all initialize to zero; live values are not published.",
+      "fundingPeriodHours": 1,
+      "fundingNote": "Hourly funding between longs and shorts.",
+      "marginMode": "cross (subaccount-wide) with collateral haircut",
+      "caveats": [
+        "Cross margin: your collateral is also the asset you trade, so its value falls with the position. The single-position liquidation price here assumes USDC-like collateral; Velocity's own worked example liquidates a 10x SOL long at $83.68 rather than $77.32 when the collateral is SOL."
+      ],
+      "citations": [
+        {
+          "field": "fees",
+          "url": "https://docs.velocity.exchange/",
+          "quote": "Perpetual fills charge the taker a fee on the filled notional, in the quote asset: 4 bps of notional at the base tier, 3 bps above $5,000,000 and 2 bps above $80,000,000 of trailing 30-day volume."
+        },
+        {
+          "field": "maintenance margin",
+          "url": "https://docs.velocity.exchange/protocol/trading/liquidations",
+          "quote": "Illustrative market parameters: a 3% maintenance margin ratio, a 0.75% liquidator fee, a 0.75% insurance fund fee, and a protocol liquidation fee of zero."
+        },
+        {
+          "field": "liquidation mechanics",
+          "url": "https://docs.velocity.exchange/protocol/trading/liquidations",
+          "quote": "The target is not the maintenance requirement. Bringing an account back to exactly the line it just crossed leaves it liquidatable again on the next tick, so the engine works toward the requirement plus a buffer of 2% of notional."
+        },
+        {
+          "field": "margin ratios",
+          "url": "https://docs.velocity.exchange/protocol/trading/market-specs",
+          "quote": "marginRatioInitial, marginRatioMaintenance. MARGIN_PRECISION, 1e4. The fraction of notional required to open a position, and the fraction below which it is liquidated."
+        }
+      ]
+    },
+    {
+      "slug": "flash",
+      "name": "Flash Trade",
+      "appUrl": "https://flash.trade",
+      "docsUrl": "https://docs.flash.trade",
+      "takerFeeBps": 2,
+      "makerFeeBps": 2,
+      "feeStatus": "documented",
+      "feeNote": "Open/close fee 0.02% on majors; a size-based trade spread is charged on both legs on top.",
+      "maxLeverage": 100,
+      "maintenanceMarginFraction": 0.001,
+      "mmrStatus": "documented",
+      "mmrNote": "Maintenance margin = position size / max maintenance leverage (1000x on Crypto Pool majors, so 0.1%).",
+      "liquidationModel": "remaining-margin",
+      "liquidationFeePct": null,
+      "liquidationNote": "Any remaining maintenance margin is not returned to the trader.",
+      "fundingPeriodHours": 1,
+      "fundingNote": "Continuous margin (borrow) fee from pool utilisation; below 72% utilisation it scales linearly, above it the rate steps up. No hourly funding rate between traders.",
+      "marginMode": "position margin against a pool",
+      "caveats": [
+        "Liquidation can arrive earlier than mid-price math suggests: during high volatility Flash prices longs with the lower bound of the oracle confidence interval."
+      ],
+      "perAsset": {
+        "JUP": { "takerFeeBps": 10, "maintenanceMarginFraction": 0.01, "mmrStatus": "documented", "mmrNote": "Defi Pool: 100x max maintenance leverage, 0.1% open/close fee." },
+        "WIF": { "takerFeeBps": 10, "maintenanceMarginFraction": 0.02, "mmrStatus": "documented", "mmrNote": "Meme market: 50x max maintenance leverage, 0.1% open/close fee." },
+        "BONK": { "takerFeeBps": 10, "maintenanceMarginFraction": 0.02, "mmrStatus": "documented", "mmrNote": "Meme market: 50x max maintenance leverage, 0.1% open/close fee." }
+      },
+      "citations": [
+        {
+          "field": "fees",
+          "url": "https://docs.flash.trade/flash-trade/flash-trade-protocol/perpetuals-specifications/fees",
+          "quote": "Majors — SOL, BTC, ETH, ZEC, BNB and other Crypto Pool markets | 0.02%"
+        },
+        {
+          "field": "maintenance margin",
+          "url": "https://docs.flash.trade/flash-trade/flash-trade-protocol/perpetuals-specifications/margin-framework",
+          "quote": "Maintenance margin — the minimum collateral to keep it open: position size × (1 / max maintenance leverage) — crossing it triggers liquidation"
+        },
+        {
+          "field": "maintenance leverage",
+          "url": "https://docs.flash.trade/flash-trade/flash-trade-protocol/perpetuals-specifications/liquidation",
+          "quote": "Crypto Pool markets | 1000x"
+        },
+        {
+          "field": "liquidation penalty",
+          "url": "https://docs.flash.trade/flash-trade/flash-trade-protocol/perpetuals-specifications/liquidation",
+          "quote": "Liquidation proceeds are another source of yield for liquidity providers — any remaining maintenance margin is not returned to the trader."
+        }
+      ]
+    },
+    {
+      "slug": "jupiter",
+      "name": "Jupiter Perps",
+      "appUrl": "https://jup.ag/perps",
+      "docsUrl": "https://docs.jup.ag/user-docs/trade/perps",
+      "takerFeeBps": 6,
+      "makerFeeBps": 6,
+      "feeStatus": "documented",
+      "feeNote": "0.06% base fee on open and close, plus a linear price-impact fee; base + impact are capped at 1.00%.",
+      "maxLeverage": 250,
+      "maintenanceMarginFraction": 0.002,
+      "mmrStatus": "documented",
+      "mmrNote": "Liquidation price uses the protocol maximum leverage of 500x, so the minimum maintenance margin is 0.2% of position size.",
+      "liquidationModel": "all-collateral",
+      "liquidationFeePct": 1,
+      "liquidationNote": "All remaining collateral is taken as a liquidation fee, after the loss, the close fee and borrow fees.",
+      "fundingPeriodHours": 1,
+      "fundingNote": "JLP markets charge a borrow fee, accruing continuously on the full position size from a utilisation curve, instead of an hourly funding payment.",
+      "marginMode": "position margin against the JLP pool",
+      "caveats": [
+        "Borrow fees drift the liquidation price toward the market price while the position is open; this page shows the price at open.",
+        "Jupiter's own Beta markets (JUP, HYPE, ZEC and others) work differently: 3.5 bps taker, 0.75% liquidation fee, and maintenance margin tiers from 1% to 10%."
+      ],
+      "perAsset": {
+        "JUP": { "takerFeeBps": 3.5, "maintenanceMarginFraction": 0.025, "mmrStatus": "documented", "maxLeverage": 50, "liquidationModel": "fee", "liquidationFeePct": 0.75, "mmrNote": "Beta market, risk tier for positions up to $10,000: 2.5% maintenance margin (5% above it). 3.5 bps taker, 0.75% liquidation fee." },
+        "WIF": { "listed": false },
+        "BONK": { "listed": false }
+      },
+      "citations": [
+        {
+          "field": "fees",
+          "url": "https://docs.jup.ag/user-docs/trade/perps/fees",
+          "quote": "Base fee | Open and close | 0.06% of trade size"
+        },
+        {
+          "field": "maintenance margin",
+          "url": "https://docs.jup.ag/user-docs/trade/perps/liquidation",
+          "quote": "max_lev | Protocol-level maximum leverage: 500 … used to define the minimum maintenance margin."
+        },
+        {
+          "field": "liquidation price formula",
+          "url": "https://docs.jup.ag/user-docs/trade/perps/liquidation",
+          "quote": "Liquidation Price (Long) = price - ((collateral_size - close_fee - borrow_fee - (size / max_lev)) * price) / size"
+        },
+        {
+          "field": "liquidation penalty",
+          "url": "https://docs.jup.ag/user-docs/trade/perps/fees",
+          "quote": "If a position is liquidated instead of closed manually, all remaining collateral is taken as a liquidation fee."
+        }
+      ]
+    },
+    {
+      "slug": "phoenix",
+      "name": "Phoenix",
+      "appUrl": "https://phoenix.trade",
+      "docsUrl": "https://docs.phoenix.trade",
+      "takerFeeBps": 3.5,
+      "makerFeeBps": 0.5,
+      "feeStatus": "live",
+      "feeNote": "3.5 bps taker, 0.5 bps maker on all non-FX markets.",
+      "maxLeverage": 25,
+      "maintenanceMarginFraction": 0.02,
+      "mmrStatus": "live",
+      "mmrNote": "Maintenance margin is a market risk factor times the initial margin (1 / max leverage). SOL: 50% × 1/25 = 2%.",
+      "liquidationModel": "orderbook",
+      "liquidationFeePct": null,
+      "liquidationNote": "Positions are reduced through the order book, then a backstop account, then ADL. No published liquidation fee rate was found in the docs.",
+      "fundingPeriodHours": 1,
+      "fundingNote": "Funding interval 3600s, paid over 8-hour periods, capped per interval.",
+      "marginMode": "cross (single margin account) or isolated",
+      "liveApi": {
+        "url": "https://perp-api.phoenix.trade/v1/view/exchange/markets",
+        "type": "phoenix-markets",
+        "symbolMap": { "SOL": "SOL", "BTC": "BTC", "ETH": "ETH", "JUP": "JUP", "WIF": null, "BONK": "kBONK" }
+      },
+      "snapshot": {
+        "SOL": { "maxLeverage": 25, "takerFeeBps": 3.5, "makerFeeBps": 0.5, "maintenanceFactor": 0.5 },
+        "BTC": { "maxLeverage": 40, "takerFeeBps": 3.5, "makerFeeBps": 0.5, "maintenanceFactor": 0.5 },
+        "ETH": { "maxLeverage": 25, "takerFeeBps": 3.5, "makerFeeBps": 0.5, "maintenanceFactor": 0.5 },
+        "JUP": { "maxLeverage": 10, "takerFeeBps": 3.5, "makerFeeBps": 0.5, "maintenanceFactor": 0.5 },
+        "BONK": { "maxLeverage": 10, "takerFeeBps": 3.5, "makerFeeBps": 0.5, "maintenanceFactor": 0.5 }
+      },
+      "caveats": [
+        "SOL and cbBTC collateral are haircut to 80% of their index value, so a SOL-collateralised SOL position liquidates earlier than a USDC-backed one."
+      ],
+      "citations": [
+        {
+          "field": "fees",
+          "url": "https://docs.phoenix.trade/phoenix/matching-engine/fees",
+          "quote": "taker fee: 3.5 bps (0.035%), maker fee: 0.5 bps (0.005%)"
+        },
+        {
+          "field": "maintenance margin",
+          "url": "https://docs.phoenix.trade/phoenix/margin-and-risk/margin-math",
+          "quote": "M_maintenance = M_initial × f_maintenance … Maintenance margin is the main liquidation threshold. If effective collateral falls below maintenance margin, the account can be liquidated."
+        },
+        {
+          "field": "live parameters",
+          "url": "https://perp-api.phoenix.trade/v1/view/exchange/market/SOL",
+          "quote": "takerFee 0.00035, makerFee 0.00005, leverageTiers[0].maxLeverage 25, riskFactors.maintenanceBps 5000 (read 2026-12-02)"
+        }
+      ]
+    },
+    {
+      "slug": "gmx",
+      "name": "GMX V2 (Solana)",
+      "formerly": "GMTrade",
+      "appUrl": "https://app.gmx.io",
+      "docsUrl": "https://docs.gmx.io",
+      "takerFeeBps": 6,
+      "makerFeeBps": 6,
+      "feeStatus": "range",
+      "feeNote": "0.04% if the trade reduces the open-interest imbalance, 0.06% if it increases it. 6 bps is used here.",
+      "maxLeverage": 100,
+      "maintenanceMarginFraction": 0.01,
+      "mmrStatus": "range",
+      "mmrNote": "The liquidation threshold is 0.25%–1% of position size depending on market configuration; LiqRadar uses the 1% end so the answer is the worst case, not the favourable one.",
+      "liquidationModel": "fee",
+      "liquidationFeePct": 0.3,
+      "liquidationNote": "0.20% of position size on standard markets, 0.30% on single-token and synthetic markets (SOL, LINK and similar), 0.45% on high-volatility markets.",
+      "fundingPeriodHours": 1,
+      "fundingNote": "Funding plus a borrow fee, both accruing continuously and settled when the position is modified or closed.",
+      "marginMode": "isolated per position",
+      "caveats": [
+        "The Solana deployment is GMX's own V2 engine (formerly GMTrade). The parameters here are quoted from the GMX V2 documentation, which covers the engine rather than one chain.",
+        "A $1 absolute minimum collateral floor can dominate small positions and pull the liquidation price closer than leverage alone suggests."
+      ],
+      "citations": [
+        {
+          "field": "fees",
+          "url": "https://docs.gmx.io/docs/trading/fees/",
+          "quote": "The position fee is 0.04% or 0.06% of the position size. … 0.04% — your trade reduces the absolute difference between long and short open interest; 0.06% — your trade increases the absolute difference"
+        },
+        {
+          "field": "liquidation threshold",
+          "url": "https://docs.gmx.io/docs/trading/liquidations/",
+          "quote": "A position is liquidated when its remaining collateral … falls below the market's minimum collateral threshold. This threshold ranges from 0.25% to 1% of position size, depending on market configuration."
+        },
+        {
+          "field": "liquidation fee",
+          "url": "https://docs.gmx.io/docs/trading/liquidations/",
+          "quote": "Standard (non-synthetic) | 0.20% of position size … Synthetic (SOL, ARB, LINK, and similar) | 0.30% of position size"
+        }
+      ]
+    },
+    {
+      "slug": "pacifica",
+      "name": "Pacifica",
+      "appUrl": "https://app.pacifica.fi",
+      "docsUrl": "https://docs.pacifica.fi",
+      "takerFeeBps": 4,
+      "makerFeeBps": 1.5,
+      "feeStatus": "documented",
+      "feeNote": "Tier 1 (no 30-day volume): 0.040% taker, 0.015% maker.",
+      "maxLeverage": 20,
+      "maintenanceMarginFraction": 0.025,
+      "mmrStatus": "live",
+      "mmrNote": "Maintenance margin is half the initial margin, defined as 1 / max leverage of the market. SOL: 50% × 1/20 = 2.5%.",
+      "liquidationModel": "fee",
+      "liquidationFeePct": 0.75,
+      "liquidationNote": "max(0.75%, 0.4 × maintenance margin ratio) of the liquidated value is deducted by the liquidation engine.",
+      "fundingPeriodHours": 1,
+      "fundingNote": "Hourly funding; the current rate for every market is served by the public API and shown here when readable.",
+      "marginMode": "cross (unified) or isolated",
+      "liveApi": {
+        "url": "https://api.pacifica.fi/api/v1/info",
+        "type": "pacifica-info",
+        "symbolMap": { "SOL": "SOL", "BTC": "BTC", "ETH": "ETH", "JUP": "JUP", "WIF": "WIF", "BONK": "kBONK" }
+      },
+      "snapshot": {
+        "SOL": { "maxLeverage": 20, "fundingRatePerHour": 0.0000125 },
+        "BTC": { "maxLeverage": 50 },
+        "ETH": { "maxLeverage": 50 },
+        "JUP": { "maxLeverage": 10 },
+        "WIF": { "maxLeverage": 5 },
+        "BONK": { "maxLeverage": 10 }
+      },
+      "caveats": [
+        "Margin requirements rise dynamically when open interest grows relative to order-book liquidity, so the leverage shown can be lower than the headline cap at size."
+      ],
+      "citations": [
+        {
+          "field": "fees",
+          "url": "https://docs.pacifica.fi/trading-on-pacifica/trading-fees",
+          "quote": "Tier 1 | 0 | Maker Fee 0.015% | Taker Fee 0.040%"
+        },
+        {
+          "field": "maintenance margin",
+          "url": "https://docs.pacifica.fi/trading-on-pacifica/contract-specifications",
+          "quote": "MM | Maintenance Margin | 50% of initial margin fraction"
+        },
+        {
+          "field": "liquidation price formula",
+          "url": "https://docs.pacifica.fi/trading-on-pacifica/liquidations",
+          "quote": "liquidation_price = [price - (side * position_margin) / position_size] / (1 - side / max_leverage / 2)"
+        },
+        {
+          "field": "liquidation fee",
+          "url": "https://docs.pacifica.fi/trading-on-pacifica/liquidations",
+          "quote": "max(0.75%, maintenance_margin_ratio * 0.4) of the value of positions liquidated in this manner is deducted by the liquidation engine."
+        }
+      ]
+    }
+  ],
+  "assets": [
+    { "symbol": "SOL", "name": "Solana", "coingeckoId": "solana", "jupiterMint": "So11111111111111111111111111111111111111112" },
+    { "symbol": "BTC", "name": "Bitcoin", "coingeckoId": "bitcoin" },
+    { "symbol": "ETH", "name": "Ether", "coingeckoId": "ethereum" },
+    { "symbol": "JUP", "name": "Jupiter", "coingeckoId": "jupiter-exchange-solana", "jupiterMint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
+    { "symbol": "WIF", "name": "dogwifhat", "coingeckoId": "dogwifcoin", "jupiterMint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" },
+    { "symbol": "BONK", "name": "Bonk", "coingeckoId": "bonk", "jupiterMint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" }
+  ]
+}
