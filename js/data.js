@@ -1,16 +1,20 @@
 /**
  * LiqRadar data layer.
  *
- * Three sources, each with a fallback so the page always renders something true:
- *   1. Bundled 365-day OHLCV (js/data/candles.json, built by scripts/fetch_candles.py from OKX).
- *   2. Live venue parameters: Phoenix and Pacifica publish their own market parameters over
- *      a public, CORS-open API. Read on load, cached 5 minutes, snapshot in venues.json on failure.
- *   3. Prices: Jupiter Price API v3 for Solana mints, then OKX, then Coinbase.
- *   Coingecko is the optional fourth: with a key, it supplies the live price and a 365-day
- *   close series used as an independent robustness check on the probability.
+ * The probability engine runs on Coingecko's 365 daily closes. That series ships with the site
+ * (js/data/coingecko.json, written by scripts/fetch_coingecko.py) and is refreshed in the browser
+ * when Coingecko answers, so the page shows real Coingecko data with no key at all.
+ *
+ * Passes, each with a fallback so the page always answers:
+ *   1. Coingecko API — 365 daily closes (bundled, then live) and the spot price.
+ *   2. OKX daily OHLC — intraday highs and lows for the stricter wick test; also a price fallback.
+ *   3. Live venue parameters: Phoenix and Pacifica publish their own market parameters over a
+ *      public, CORS-open API. Read on load, cached 5 minutes, snapshot in venues.json on failure.
+ *   4. Jupiter Price API v3, then Coinbase, when Coingecko and OKX are out of reach.
  */
 
 const BUNDLED_CANDLES = "js/data/candles.json";
+const BUNDLED_CG = "js/data/coingecko.json";
 const VENUES = "js/data/venues.json";
 const LS = {
   price: "liqradar.price.",
@@ -85,6 +89,15 @@ export async function loadCandles() {
   if (cached) return cached;
   const data = await getJSON(BUNDLED_CANDLES);
   lsSet(BUNDLED_CANDLES, data);
+  return data;
+}
+
+/** The bundled Coingecko daily-close series (the primary input) and its provenance. */
+export async function loadCoingeckoSeries() {
+  const cached = lsGet(BUNDLED_CG, 1000 * 60 * 60 * 24);
+  if (cached) return cached;
+  const data = await getJSON(BUNDLED_CG);
+  lsSet(BUNDLED_CG, data);
   return data;
 }
 
@@ -193,6 +206,94 @@ export async function fetchLiveVenueParams(venues, assets) {
   return out;
 }
 
+/* ----------------------------------------------------------------------- coingecko */
+
+const CG_PUBLIC = "https://api.coingecko.com/api/v3";
+const CG_PRO = "https://pro-api.coingecko.com/api/v3";
+
+/**
+ * Key handling, in the order a visitor meets it:
+ *   no key      → Coingecko's public endpoint. Works, rate-limited; the page needs no key to answer.
+ *   CG-…        → demo-plan key, sent as x-cg-demo-api-key to the public host.
+ *   anything else → paid-plan key (Analyst/Lite), sent as x-cg-pro-api-key to pro-api.coingecko.com.
+ * No key is ever bundled with the site or committed to the repository.
+ */
+export function cgConfig(key) {
+  const k = (key || "").trim();
+  if (!k) return { base: CG_PUBLIC, headers: {}, plan: "public" };
+  if (k.startsWith("CG-")) return { base: CG_PUBLIC, headers: { "x-cg-demo-api-key": k }, plan: "demo" };
+  return { base: CG_PRO, headers: { "x-cg-pro-api-key": k }, plan: "pro" };
+}
+
+async function cgJSON(path, key, timeoutMs = 12000) {
+  const { base, headers } = cgConfig(key);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(base + path, {
+      signal: controller.signal,
+      headers: { accept: "application/json", ...headers },
+    });
+    if (!res.ok) throw new Error(`${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Spot price, 24 h change and 24 h volume for one asset, straight from Coingecko. */
+export async function coingeckoPrice(asset, key) {
+  const cacheKey = LS.cg + "price." + asset.symbol;
+  const cached = lsGet(cacheKey, 1000 * 60);
+  if (cached) return cached;
+  const body = await cgJSON(
+    `/simple/price?ids=${asset.coingeckoId}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true`,
+    key,
+  );
+  const row = body && body[asset.coingeckoId];
+  if (!row || !(row.usd > 0)) throw new Error("coingecko: no price");
+  const value = {
+    price: Number(row.usd),
+    change24h: row.usd_24h_change == null ? null : Number(row.usd_24h_change),
+    volume24h: row.usd_24h_vol == null ? null : Number(row.usd_24h_vol),
+    source: "Coingecko API",
+    at: new Date().toISOString(),
+  };
+  lsSet(cacheKey, value);
+  return value;
+}
+
+/**
+ * 365 daily closes for one asset. Works without a key (public endpoint, cached 12 h); with a
+ * key it gets the same series at a higher rate limit. Returns { closes, endpoint, at, plan }.
+ */
+export async function coingeckoCloses(asset, key = getApiKey(), { force = false } = {}) {
+  const cacheKey = LS.cg + "closes." + asset.symbol;
+  const cached = force ? null : lsGet(cacheKey, 1000 * 60 * 60 * 12);
+  if (cached) return cached;
+  const path = `/coins/${asset.coingeckoId}/market_chart?vs_currency=usd&days=365&interval=daily`;
+  const body = await cgJSON(path, key);
+  if (!body || !Array.isArray(body.prices)) throw new Error("coingecko: no prices");
+  const perDay = new Map();
+  for (const [ms, price] of body.prices) {
+    const p = Number(price);
+    if (!isFinite(p) || p <= 0) continue;
+    perDay.set(new Date(ms).toISOString().slice(0, 10), p);
+  }
+  const closes = [...perDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  if (closes.length < 60) throw new Error("coingecko: too few points");
+  const value = {
+    closes,
+    at: new Date().toISOString(),
+    endpoint: path,
+    plan: cgConfig(key).plan,
+    from: closes[0][0],
+    to: closes[closes.length - 1][0],
+  };
+  lsSet(cacheKey, value);
+  return value;
+}
+
 /* -------------------------------------------------------------------------- prices */
 
 const JUPITER_PRICE = "https://api.jup.ag/price/v3?ids=";
@@ -219,12 +320,12 @@ async function coinbasePrice(symbol) {
   return { price: Number(body.price), source: "Coinbase ticker" };
 }
 
-/** Best available spot price for one asset, with the source that answered. */
+/** Best available spot price for one asset, with the source that answered. Coingecko first. */
 export async function spotPrice(asset) {
   const cacheKey = LS.price + asset.symbol;
   const cached = lsGet(cacheKey, 1000 * 60);
   if (cached) return cached;
-  const attempts = [];
+  const attempts = [() => coingeckoPrice(asset)];
   if (asset.jupiterMint) attempts.push(() => jupiterPrice(asset.jupiterMint));
   attempts.push(() => okxPrice(asset.symbol));
   attempts.push(() => coinbasePrice(asset.symbol));
@@ -232,7 +333,7 @@ export async function spotPrice(asset) {
     try {
       const got = await attempt();
       if (got.price > 0) {
-        const value = { ...got, at: new Date().toISOString() };
+        const value = { ...got, at: got.at || new Date().toISOString() };
         lsSet(cacheKey, value);
         return value;
       }
@@ -241,62 +342,6 @@ export async function spotPrice(asset) {
     }
   }
   return null;
-}
-
-/* ----------------------------------------------------------------------- coingecko */
-
-const CG = "https://api.coingecko.com/api/v3";
-
-function cgHeaders(key) {
-  return key && key.startsWith("CG-") ? { "x-cg-demo-api-key": key } : {};
-}
-
-async function cgJSON(path, key, timeoutMs = 9000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(CG + path, {
-      signal: controller.signal,
-      headers: { accept: "application/json", ...cgHeaders(key) },
-    });
-    if (!res.ok) throw new Error(`${res.status}`);
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Live price from Coingecko for the assets we cover. */
-export async function coingeckoPrices(assets, key) {
-  const ids = assets.map((a) => a.coingeckoId).join(",");
-  const cached = lsGet(LS.cg + "prices." + ids, 1000 * 60);
-  if (cached) return cached;
-  const body = await cgJSON(`/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`, key);
-  const value = { at: new Date().toISOString() };
-  for (const asset of assets) {
-    const row = body[asset.coingeckoId];
-    if (row) value[asset.symbol] = { price: row.usd, change24h: row.usd_24h_change };
-  }
-  lsSet(LS.cg + "prices." + ids, value);
-  return value;
-}
-
-/** 365 daily closes from Coingecko: the robustness check on the bundled OHLC series. */
-export async function coingeckoCloses(asset, key) {
-  const cacheKey = LS.cg + "closes." + asset.symbol;
-  const cached = lsGet(cacheKey, 1000 * 60 * 60 * 12);
-  if (cached) return cached;
-  const body = await cgJSON(
-    `/coins/${asset.coingeckoId}/market_chart?vs_currency=usd&days=365&interval=daily`,
-    key,
-    12000,
-  );
-  if (!body || !Array.isArray(body.prices)) throw new Error("coingecko: no prices");
-  const closes = body.prices.map((p) => p[1]).filter((v) => isFinite(v) && v > 0);
-  if (closes.length < 60) throw new Error("coingecko: too few points");
-  const value = { closes, at: new Date().toISOString(), endpoint: `/coins/${asset.coingeckoId}/market_chart?days=365&interval=daily` };
-  lsSet(cacheKey, value);
-  return value;
 }
 
 export { lsGet, lsSet };

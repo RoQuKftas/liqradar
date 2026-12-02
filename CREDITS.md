@@ -2,16 +2,20 @@
 
 ## Market data
 
-- **Daily OHLCV** — OKX public market data (`/api/v5/market/candles`), 365 days per asset, fetched
-  by `scripts/fetch_candles.py`. Bundled in `js/data/candles.json` so the app works offline and without
-  a key. OKX is not affiliated with this project.
-- **Coingecko** — optional live prices and a 365-day close series
-  (`/api/v3/simple/price`, `/api/v3/coins/{id}/market_chart`). When Coingecko data is displayed it is
-  attributed in the sources panel and the page footer, per the
+- **Coingecko API — the primary series.** `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily`
+  supplies the 365 daily closes the verdict is computed from; `GET /simple/price` supplies the spot price,
+  the 24 h change and the 24 h volume. The closes ship in `js/data/coingecko.json`, written by
+  `scripts/fetch_coingecko.py`, and are refreshed in the browser from the public endpoint on load.
+  **Data provided by [Coingecko](https://www.coingecko.com?utm_source=liqradar&utm_medium=referral).**
+  Attribution is printed under the headline number, in the sources panel beside the endpoint and fetch
+  time, and in the footer, per the
   [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide).
-  Data provided by Coingecko; Coingecko is not affiliated with this project.
-- **Jupiter Price API v3** — SOL/JUP/WIF/BONK spot prices on Solana.
-- **Coinbase Exchange** — fallback spot prices.
+  Coingecko is not affiliated with this project and does not endorse it.
+- **OKX public market data** — `GET /api/v5/market/candles`, 365 daily candles with intraday highs and lows
+  per asset, used for the stricter wick test and as the fallback series. Bundled in `js/data/candles.json`
+  by `scripts/fetch_candles.py`. OKX is not affiliated with this project.
+- **Jupiter Price API v3** — SOL/JUP/WIF/BONK spot prices on Solana, first fallback after Coingecko.
+- **Coinbase Exchange** — last-resort fallback spot prices.
 
 ## Venue parameters
 

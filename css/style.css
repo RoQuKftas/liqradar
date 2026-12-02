@@ -341,3 +341,12 @@ input[type="range"] + #leverage-out, output { color: var(--accent); font-family:
   html { scroll-behavior: auto; }
   * { transition: none !important; }
 }
+
+.attrib-line {
+  margin-top: 0.55rem;
+}
+.attrib-line a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

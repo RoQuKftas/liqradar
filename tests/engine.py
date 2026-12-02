@@ -222,6 +222,22 @@ def liquidation_for_venue(entry, leverage, side, collateral, venue):
     }
 
 
+def candles_from_closes(closes):
+    """Close-only series -> daily candles (open = high = low = close), as js/math.js does."""
+    days = []
+    for row in closes or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 2:
+            continue
+        try:
+            close = float(row[1])
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(close) or close <= 0:
+            continue
+        days.append([str(row[0]), close, close, close, close])
+    return days
+
+
 def empirical_from_closes(closes, side="long", distance=None, horizon=7):
     if distance is None or not math.isfinite(distance):
         return None

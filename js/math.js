@@ -141,6 +141,27 @@ export function realizedVol(days, window = 30) {
 }
 
 /**
+ * Turn a close-only series into daily candles the excursion test can read.
+ *
+ * Coingecko serves a year of daily closes; it does not serve daily highs and lows for a year.
+ * The close is used as open, high and low, so the frequency computed from the result is a
+ * close-to-close frequency — the honest reading of a close-only source, and deliberately the
+ * lower of the two numbers on the page. Input is [date, close] pairs, oldest first.
+ */
+export function candlesFromCloses(closes) {
+  if (!Array.isArray(closes)) return [];
+  const days = [];
+  for (const row of closes) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const date = row[0];
+    const close = Number(row[1]);
+    if (!isFinite(close) || close <= 0) continue;
+    days.push([String(date), close, close, close, close]);
+  }
+  return days;
+}
+
+/**
  * The adverse excursion of every completed window: for a long, how far the low
  * of the next `horizon` days fell below the day's close, as a fraction of that close.
  * Returns { values: number[], windows: [{ start, end, value }] } oldest first.

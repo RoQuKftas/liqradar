@@ -126,6 +126,7 @@ const CALLS = {
   positionSize: (a) => M.positionSize({ entry: a.entry, leverage: a.leverage, collateral: a.collateral }),
   empiricalProbability: (a) => M.empiricalProbability(a.days, { side: a.side || "long", distance: a.distance, horizon: a.horizon || 7 }),
   empiricalFromCloses: (a) => M.empiricalFromCloses(a.closes, { side: a.side || "long", distance: a.distance, horizon: a.horizon || 7 }),
+  candlesFromCloses: (a) => M.candlesFromCloses(a.closes),
   realizedVol: (a) => M.realizedVol(a.days, a.window || 30),
   gbmProbability: (a) => M.gbmProbability({ distance: a.distance, sigma: a.sigma, horizonDays: a.horizonDays || 7 }),
   riskBand: (a) => M.riskBand(a.p),

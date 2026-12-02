@@ -57,8 +57,8 @@
     <p class="lede">
       Every liquidation calculator shows you a price. LiqRadar shows the price, the distance to it,
       and the frequency with which this asset actually travelled that far inside seven days over the
-      past year — from daily candles, with every fee and margin figure quoted from the venue that
-      charges it.
+      past year — computed on Coingecko's 365 daily closes, stress-tested against OKX's intraday
+      highs and lows, with every fee and margin figure quoted from the venue that charges it.
     </p>
     <p class="hero-note">
       <strong>It is not a forecast.</strong> It is a count of past weeks that would have liquidated you,
@@ -122,10 +122,11 @@
       <details class="settings">
         <summary>Data settings</summary>
         <label for="cg-key">Coingecko API key <span class="unit">optional</span></label>
-        <input type="text" id="cg-key" placeholder="CG-… (stored in this browser only)" spellcheck="false" />
-        <p class="hint">With a key, LiqRadar adds a live Coingecko price and re-runs the frequency test on
-          Coingecko's own 365-day close series as an independent check. Without one, it uses the bundled
-          daily candles and the keyless price APIs.</p>
+        <input type="text" id="cg-key" placeholder="CG-… demo key, or an Analyst key" spellcheck="false" />
+        <p class="hint">The page runs on Coingecko's 365 daily closes that ship with the site and are
+          refreshed from the public API on load — no key needed. Paste a key (demo <code>CG-…</code> or a
+          paid Analyst/Lite key) to lift the rate limit and fetch the series live at higher limits.
+          The key stays in this browser's localStorage and is sent only to Coingecko.</p>
       </details>
     </form>
 
@@ -139,6 +140,8 @@
       <div class="big-stat">
         <div class="big-number"><span id="prob">—</span><span class="pct">%</span></div>
         <p class="big-caption" id="prob-caption">chance the market moved this far against you inside the horizon</p>
+        <p class="micro attrib-line">Past-year frequency · data provided by
+          <a href="https://www.coingecko.com?utm_source=liqradar&amp;utm_medium=referral" target="_blank" rel="noreferrer">Coingecko</a></p>
       </div>
 
       <p class="verdict-line" id="verdict-line">Enter a position to see the verdict.</p>
@@ -198,8 +201,9 @@
       <div>
         <h2>Where the probability comes from</h2>
         <p class="section-sub">Every completed <span id="evidence-horizon">7</span>-day window in the last year:
-          how far price moved against this side, measured from that day's close to the lowest low
-          (highest high for a short) of the following days. Your liquidation distance is the line.</p>
+          how far price moved against this side, measured from that day's close to the lowest close
+          (highest close for a short) of the following days. Your liquidation distance is the line.
+          The stress test repeats the count on OKX's intraday lows and highs.</p>
       </div>
     </div>
 
@@ -218,13 +222,13 @@
           <div><dt>Median adverse move</dt><dd id="med-move">—</dd></div>
           <div><dt>Worst window</dt><dd id="worst-move">—</dd></div>
         </dl>
-        <h3>Two models, side by side</h3>
+        <h3>Three tests, side by side</h3>
         <table class="mini">
           <thead><tr><th>Method</th><th>P(hit)</th></tr></thead>
           <tbody>
-            <tr><td>Empirical (past year, wicks)</td><td id="model-emp">—</td></tr>
-            <tr><td>Empirical (Coingecko closes)</td><td id="model-cg">—</td></tr>
-            <tr><td>Gaussian benchmark</td><td id="model-gbm">—</td></tr>
+            <tr><td>Coingecko daily closes <span class="unit">headline</span></td><td id="model-cg">—</td></tr>
+            <tr><td>OKX intraday highs/lows <span class="unit">stress</span></td><td id="model-emp">—</td></tr>
+            <tr><td>Gaussian benchmark <span class="unit">30 d σ</span></td><td id="model-gbm">—</td></tr>
           </tbody>
         </table>
         <p class="micro" id="model-note">—</p>
@@ -270,8 +274,10 @@
   <div class="wrap footer-inner">
     <div>
       <p class="wordmark small">Liq<span>Radar</span></p>
-      <p class="micro">Static site. No account, no wallet, no server. Prices from Jupiter, OKX and Coinbase;
-        candles from OKX; optional market data from Coingecko. Not investment advice.</p>
+      <p class="micro">Static site. No account, no wallet, no server. Price series and daily closes from
+        Coingecko API; intraday candles from OKX; fallback prices from Jupiter and Coinbase.
+        Data provided by <a href="https://www.coingecko.com?utm_source=liqradar&amp;utm_medium=referral" target="_blank" rel="noreferrer">Coingecko</a>.
+        Not investment advice.</p>
     </div>
     <nav class="footer-nav" aria-label="Footer">
       <a href="tests/index.html">Engine tests</a>

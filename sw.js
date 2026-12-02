@@ -2,7 +2,7 @@
    HTML, JS and CSS are fetched network-first so a deploy reaches visitors immediately, with the
    cached copy as the offline fallback. The bundled data files are stale-while-revalidate: instant,
    then refreshed for the next visit. API calls are never cached. */
-const CACHE = "liqradar-v4";
+const CACHE = "liqradar-v5";
 const SHELL = [
   "./",
   "index.html",
@@ -13,12 +13,13 @@ const SHELL = [
   "js/chart.js",
   "js/data/venues.json",
   "js/data/candles.json",
+  "js/data/coingecko.json",
   "manifest.webmanifest",
   "assets/icon.svg",
   "tests/index.html",
   "tests/cases.json",
 ];
-const DATA = /\/js\/data\/(candles|venues)\.json$/;
+const DATA = /\/js\/data\/(candles|venues|coingecko)\.json$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

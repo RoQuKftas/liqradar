@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine import (  # noqa: E402
-    adverse_excursions, distance_to_liquidation, empirical_from_closes, empirical_probability,
+    adverse_excursions, candles_from_closes, distance_to_liquidation, empirical_from_closes, empirical_probability,
     gbm_probability,
     liquidation_by_bisection, liquidation_for_venue, liquidation_price, liquidation_price_linear,
     normal_cdf, position_size, realized_vol, risk_band,
@@ -88,6 +88,7 @@ FUNCS = {
     "realizedVol": lambda **k: realized_vol(k["days"], k.get("window", 30)),
     "empiricalFromCloses": lambda **k: empirical_from_closes(
         k["closes"], k.get("side", "long"), k["distance"], k.get("horizon", 7)),
+    "candlesFromCloses": lambda **k: candles_from_closes(k["closes"]),
     "gbmProbability": lambda **k: gbm_probability(k["distance"], k["sigma"], k.get("horizonDays", 7)),
     "riskBand": lambda **k: risk_band(k["p"]),
     "liquidationForVenue": lambda **k: liquidation_for_venue(
@@ -385,6 +386,27 @@ def main():
           empirical_from_closes(closes, "long", 0.04, 7)["probability"]
           <= empirical_probability(SYN, "long", 0.04, 7)["probability"],
           "close-only frequency cannot exceed the wick-based one")
+
+    # The page feeds Coingecko's daily closes through the candle engine, so turning a close series
+    # into candles must reproduce the close-only frequency exactly — that equivalence is what makes
+    # the headline number a Coingecko number rather than a different calculation.
+    for cid, side, dist in (("cg-candles-long", "long", 0.04), ("cg-candles-short", "short", 0.03)):
+        as_candles = empirical_probability(candles_from_closes(list(enumerate(closes))), side, dist, 7)
+        direct = empirical_from_closes(closes, side, dist, 7)
+        check(f"{cid}-matches-close-test",
+              as_candles["probability"] == direct["probability"]
+              and as_candles["hits"] == direct["hits"],
+              f'{as_candles["probability"]} vs {direct["probability"]}')
+        check(f"{cid}-not-above-wick-test",
+              as_candles["probability"] <= empirical_probability(SYN, side, dist, 7)["probability"],
+              "closes cannot exceed the wick count")
+
+    for cid, closes_in in (
+        ("cgc-pairs", [["2026-01-01", 100.0], ["2026-01-02", 0], ["bad"], ["2026-01-03", 101.5]]),
+        ("cgc-empty", []),
+        ("cgc-flat", [["2026-01-01", 50.0], ["2026-01-02", 50.0]]),
+    ):
+        case(cid, "candlesFromCloses", {"closes": closes_in}, candles_from_closes(closes_in))
 
     case("vol-synthetic-30d", "realizedVol", {"days": SYN, "window": 30}, realized_vol(SYN, 30), 1e-9)
     case("vol-synthetic-7d", "realizedVol", {"days": SYN, "window": 7}, realized_vol(SYN, 7), 1e-9)

@@ -12,12 +12,13 @@ returns:
 |---|---|
 | **Liquidation price** | Solved from the venue's maintenance margin and fees, so `equity(P) = requirement(P)` exactly |
 | **Distance to liquidation** | The move against you, as a percentage of entry |
-| **P(liquidation within N days)** | The share of completed N-day windows in the last 365 daily candles in which price moved at least that far against your side |
+| **P(liquidation within N days)** | The share of completed N-day windows in the past year in which price moved at least that far against your side — computed on **Coingecko's 365 daily closes**, with an **intraday stress test** on OKX's daily highs and lows printed beside it |
 | **Venue comparison** | The same position priced on six Solana perp venues, each with its own maintenance margin and fees |
 | **Evidence** | A histogram of every past window, the worst case, and a Gaussian benchmark to show what the simple model misses |
 | **Share card** | A PNG of the verdict, drawn on a canvas |
 
-No account, no wallet, no server, no build step. It works offline after the first load.
+No account, no wallet, no server, no build step, and no API key: the Coingecko series ships with the
+site and is refreshed from Coingecko's public API when the page loads. It works offline after the first load.
 
 | | |
 |---|---|
@@ -40,14 +41,14 @@ python3 -m http.server 8080
 Any static file server works; there is nothing to install or compile. The app is plain HTML, CSS and
 ES modules.
 
-**Optional — Coingecko.** Open *Data settings* in the position panel and paste a Coingecko API key. It
-stays in that browser's `localStorage`, is sent only to `api.coingecko.com`, and turns on a second,
-independent frequency test computed from Coingecko's own 365-day close series. Without a key the app
-uses the bundled candles and keyless price APIs, and every number still works.
+**Optional — Coingecko key.** Open *Data settings* in the position panel and paste a Coingecko API key
+(a demo `CG-…` key or a paid Analyst/Lite key). It stays in that browser's `localStorage` and is sent only
+to Coingecko. The key is not needed to use the app: without one it fetches the same series from Coingecko's
+public endpoint, and the bundled copy answers whenever the network does not.
 
 ```bash
-# .env.example — copy to .env if you prefer to keep the key in a file for your own tooling
-COINGECKO_API_KEY=          # optional, demo key (CG-...) or Analyst key; the app also accepts it in the UI
+# .env.example — copy to .env if you prefer to keep the key in a file for the dataset script
+COINGECKO_API_KEY=          # optional; scripts/fetch_coingecko.py reads it, the site never does
 ```
 
 No secret is ever bundled into the site: a key committed to a public repo is a rejected submission and a
@@ -56,26 +57,38 @@ leaked key, so the app reads it from the visitor's browser instead.
 ## Test it
 
 ```bash
-python3 tests/run_tests.py            # 134 engine assertions, PASS/FAIL summary
+python3 tests/run_tests.py            # 142 engine assertions, PASS/FAIL summary
 python3 tests/run_tests.py --write-cases   # regenerate tests/cases.json from the suite
 python3 scripts/check_js.py           # run js/math.js under QuickJS against the same cases
 ```
 
 Then open `tests/index.html` on the deployed site (or locally) — it imports the production `js/math.js`
-and re-runs all 66 conformance cases plus 8 invariants in your browser.
+and re-runs all 70 conformance cases plus 8 invariants in your browser.
 
 ## How Coingecko API is used
 
-Coingecko is the product's optional independent data path, not decoration:
+Coingecko is the primary data path, not decoration. The number in the verdict is computed from Coingecko's
+365 daily closes, and the live spot price is Coingecko's.
 
 | Call | Where | What it drives |
 |---|---|---|
-| `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily` | `js/data.js → coingeckoCloses()` | 365 daily closes, cached 12 h, used to re-run the frequency test on closing prices only (`empiricalFromCloses`) and shown next to the bundled wick-based number |
-| `GET /simple/price?ids=…&vs_currency=usd&include_24hr_change=true` | `js/data.js → coingeckoPrices()` | Live price per asset and 24 h change (used as a price source and a freshness check) |
+| `GET /coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily` | `js/data.js → coingeckoCloses()`; bundled copy in `js/data/coingecko.json`, written by `scripts/fetch_coingecko.py` | The 365 daily closes the frequency test runs on. Every close becomes a daily candle (`Math.candlesFromCloses`), so P(hit) is a close-to-close count on Coingecko data. `tests/run_tests.py` proves that path reproduces the close-only frequency exactly |
+| `GET /simple/price?ids=…&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true` | `js/data.js → coingeckoPrice()` | The live spot price, the 24 h change printed under the inputs, and the “Use live price” entry |
 
-The app degrades honestly: if the key is missing or the call fails, the Coingecko row reads `add key` or
-`error` and the rest of the page keeps working on the bundled dataset and the keyless price APIs. Which
-mode is active is printed in the header pill and in the sources panel.
+The app degrades honestly in both directions. On load it asks Coingecko for a fresh 365-day series; if
+that call is rate-limited or offline, the bundled Coingecko series — fetched 2026-12-02, shipped in the
+repository — answers instead, and the sources panel says which one was used. If the asset has no Coingecko
+series at all, the page says it fell back to OKX and labels the numbers that way. Price has four sources in
+order: Coingecko, Jupiter, OKX, Coinbase.
+
+Key handling: no key uses the public endpoint; a `CG-…` key is sent as `x-cg-demo-api-key`; any other key
+is treated as a paid Analyst/Lite key and sent as `x-cg-pro-api-key` to `pro-api.coingecko.com`. A key only
+raises the rate limit — it is never required, and never committed.
+
+**Attribution.** Wherever the data is shown, the page credits it: “Data provided by
+[Coingecko](https://www.coingecko.com?utm_source=liqradar&utm_medium=referral)” sits under the headline
+number, in the sources panel beside the endpoint and fetch time, and in the footer, following the
+[Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide).
 
 ## How Solana is used
 
@@ -86,8 +99,8 @@ mode is active is printed in the header pill and in the sources panel.
    (`perp-api.phoenix.trade/v1/view/exchange/markets`) and Pacifica (`api.pacifica.fi/api/v1/info`) publish
    per-market leverage, risk factors and fees; those rows display a `live` badge with the read time. When a
    call fails the bundled snapshot in `js/data/venues.json` is used and the badge says so.
-3. **Prices come from Jupiter Price API v3** for the Solana mints (SOL, JUP, WIF, BONK), with OKX and
-   Coinbase as fallbacks for the whole asset list.
+3. **Prices come from Jupiter Price API v3** for the Solana mints (SOL, JUP, WIF, BONK), after Coingecko's
+   `simple/price`, which is the first source for every asset; OKX and Coinbase are the last fallbacks.
 4. **The dataset is Solana-native where it matters**: the assets are the ones Solana perps actually list,
    and the venue matrix marks where an asset is not listed rather than inventing a row.
 
@@ -95,16 +108,31 @@ mode is active is printed in the header pill and in the sources panel.
 
 | Layer | Source | File |
 |---|---|---|
-| 365 daily OHLCV per asset | OKX v5 `/market/candles` (no key) | `js/data/candles.json`, built by `scripts/fetch_candles.py` |
+| 365 daily closes per asset (the headline series) | **Coingecko API** `/coins/{id}/market_chart`, keyless, also refreshed live in the browser | `js/data/coingecko.json`, built by `scripts/fetch_coingecko.py` |
+| 365 daily OHLC per asset (the intraday stress test) | OKX v5 `/market/candles` (no key) | `js/data/candles.json`, built by `scripts/fetch_candles.py` |
 | Maintenance margin, fees, liquidation rules | Each venue's own documentation, quoted verbatim with the URL | `js/data/venues.json` |
 | Live per-market parameters | Phoenix and Pacifica public APIs | read at page load, 5-minute cache |
-| Prices | Jupiter v3 → OKX → Coinbase | `js/data.js` |
-| Optional cross-check | Coingecko OHLC/close series | `js/data.js` |
+| Prices | **Coingecko** `simple/price` → Jupiter v3 → OKX → Coinbase | `js/data.js` |
 
 A figure the venue does not publish is **never guessed**. It is marked `unverified`, and the cell says
 which documented example value was used instead. GMX's per-market liquidation threshold is documented
 only as a 0.25–1% range, so LiqRadar uses 1% and labels the row `range` — the worst case, not the
 flattering one.
+
+## What was built during the hackathon (1–15 December 2026)
+
+Everything in this repository was written inside the Long Tail build window: the first commit is
+2026-12-02 21:50 KST, the second 2026-12-03. The Coingecko-first build added on 3 December:
+
+- `scripts/fetch_coingecko.py` and `js/data/coingecko.json` — six assets × 365 Coingecko daily closes,
+  with the endpoint, fetch time and attribution stored next to the data.
+- `js/data.js` — Coingecko as the primary series and price source, live refresh with a 12 h cache,
+  demo/paid key routing, and honest fallbacks (OKX → Jupiter → Coinbase).
+- `js/math.js → candlesFromCloses()` — turns a close series into candles so the frequency engine runs on
+  Coingecko data, with tests that prove the transform reproduces the close-only frequency exactly.
+- The verdict, evidence panel and venue table rebuilt around the Coingecko series, with the OKX intraday
+  wick count as a second, stricter number in the model table and in the verdict sentence.
+- Coingecko attribution under the headline, in the sources panel and in the footer.
 
 ## Layout
 
@@ -112,16 +140,18 @@ flattering one.
 index.html              the app
 css/style.css           one stylesheet, no framework
 js/math.js              liquidation price, empirical frequency, GBM, volatility — pure functions
-js/data.js              candles, live venue parameters, prices, Coingecko
+js/data.js              Coingecko series and price, live venue parameters, OKX candles
 js/chart.js             canvas histogram and share card
 js/app.js               state, rendering, URL sync
-js/data/candles.json    365 daily candles × 6 assets (OKX)
+js/data/coingecko.json  365 daily closes × 6 assets (Coingecko) — the headline series
+js/data/candles.json    365 daily OHLC × 6 assets (OKX) — the stress test
 js/data/venues.json     six venues with citations, caveats and verification status
 tests/index.html        in-browser test runner (imports js/math.js)
-tests/cases.json        66 conformance cases shared by Python and the browser
-tests/run_tests.py      Python suite: 134 assertions incl. bisection and brute-force oracles
+tests/cases.json        70 conformance cases shared by Python and the browser
+tests/run_tests.py      Python suite: 142 assertions incl. bisection and brute-force oracles
 tests/engine.py         Python reference implementation
-scripts/fetch_candles.py  regenerate the bundled dataset
+scripts/fetch_coingecko.py  regenerate the Coingecko close series
+scripts/fetch_candles.py    regenerate the OKX intraday candles
 scripts/check_js.py     run js/math.js under QuickJS against tests/cases.json
 sw.js, manifest.webmanifest, assets/icon.svg   offline shell (PWA)
 EVALUATION.md           verification results, deviations and limits
@@ -131,6 +161,9 @@ CREDITS.md              data attribution and licences
 ## Limits, stated on the page itself
 
 - P(hit) is a **frequency in the past year**, not a forecast. One year is one sample.
+- The headline number counts **daily closes**, which is what Coingecko serves for a full year. Intraday
+  wicks liquidate positions that later close back above the line, so the page also runs the same test on
+  OKX's daily highs and lows and prints that number beside the headline — usually the larger one.
 - Funding and borrow fees are shown but not compounded into the liquidation price; the venue's partial
   liquidation sizing, oracle confidence bands and cross-margin collateral haircuts are described, not
   modelled.

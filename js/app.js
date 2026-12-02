@@ -24,7 +24,8 @@ let VENUE_DATA = null;
 let CANDLES = null;
 let LIVE = {};
 let PRICE = null;
-let CG_CLOSES = null;
+let CG_BUNDLED = null;
+let CG_LIVE = null;
 let CG_ERROR = null;
 let LAST = null;
 
@@ -98,6 +99,11 @@ async function boot() {
     $("#prob-caption").textContent = "The bundled dataset could not be loaded. Check your connection and reload.";
     return;
   }
+  try {
+    CG_BUNDLED = await D.loadCoingeckoSeries();
+  } catch {
+    CG_BUNDLED = null; // the OKX candles still answer; the page says which series it used
+  }
 
   if (!CANDLES[state.asset]) state.asset = "SOL";
   if (!VENUE_DATA.venues.some((v) => v.slug === state.venue)) state.venue = "velocity";
@@ -114,7 +120,61 @@ async function boot() {
   updateSourcePill();
 
   refreshPrice(true);
-  maybeCoingecko();
+  refreshCoingeckoCloses();
+}
+
+/* ------------------------------------------------------------------ series */
+
+/** The Coingecko closes for this asset: a live fetch if one landed, otherwise the bundled file. */
+function coingeckoSeries(asset) {
+  if (CG_LIVE && CG_LIVE.symbol === asset) return { ...CG_LIVE, live: true };
+  const bundled = CG_BUNDLED && CG_BUNDLED[asset];
+  if (!bundled) return null;
+  return {
+    ...bundled,
+    live: false,
+    at: CG_BUNDLED.meta ? CG_BUNDLED.meta.fetchedAt : bundled.from,
+    endpoint: CG_BUNDLED.meta ? CG_BUNDLED.meta.endpoint : null,
+    plan: "bundled",
+  };
+}
+
+/**
+ * The series the verdict is computed on: Coingecko's daily closes when present (it always is,
+ * bundled), with the OKX daily candles as the fallback and as the intraday stress test.
+ */
+function primarySeries(asset) {
+  const cg = coingeckoSeries(asset);
+  if (cg && cg.closes && cg.closes.length) {
+    return {
+      days: M.candlesFromCloses(cg.closes),
+      symbol: asset,
+      source: "Coingecko API",
+      granularity: "closes",
+      from: cg.from,
+      to: cg.to,
+      fetchedAt: cg.at,
+      live: cg.live,
+      plan: cg.plan,
+      endpoint: cg.endpoint,
+      kind: "coingecko",
+    };
+  }
+  const okx = CANDLES[asset];
+  if (!okx) return null;
+  return {
+    days: okx.days,
+    symbol: asset,
+    source: okx.source,
+    granularity: "OHLC",
+    from: okx.from,
+    to: okx.to,
+    fetchedAt: okx.fetchedAt,
+    live: false,
+    plan: "bundled",
+    endpoint: okx.sourceUrl,
+    kind: "okx",
+  };
 }
 
 /* ------------------------------------------------------------------ controls */
@@ -139,7 +199,7 @@ function renderAssetChips() {
       renderAssetChips();
       render();
       refreshPrice(true);
-      maybeCoingecko();
+      refreshCoingeckoCloses();
     });
     box.append(chip);
   }
@@ -218,10 +278,9 @@ function bindControls() {
   $("#compare-jump").addEventListener("click", () => document.querySelector("#compare").scrollIntoView({ behavior: "smooth" }));
   $("#cg-key").addEventListener("change", (e) => {
     D.setApiKey(e.target.value);
-    CG_CLOSES = null;
+    CG_LIVE = null;
     CG_ERROR = null;
-    if (e.target.value) maybeCoingecko();
-    else render();
+    refreshCoingeckoCloses({ force: true });
   });
   window.addEventListener("resize", debounce(() => {
     if (LAST) drawEvidence(LAST);
@@ -243,10 +302,16 @@ async function refreshPrice(useForEntry) {
   $("#price-hint").textContent = `Fetching ${asset.symbol} price…`;
   PRICE = await D.spotPrice(asset);
   if (PRICE) {
-    $("#price-hint").replaceChildren(
+    const change = PRICE.change24h == null
+      ? null
+      : `24 h ${PRICE.change24h >= 0 ? "+" : ""}${PRICE.change24h.toFixed(2)}%`;
+    const nodes = [
       document.createTextNode(`${asset.symbol} now ${fmtPrice(PRICE.price)} · `),
       el("strong", null, PRICE.source),
-    );
+    ];
+    if (change) nodes.push(document.createTextNode(` · ${change}`));
+    $("#use-price").textContent = `Use ${PRICE.source === "Coingecko API" ? "Coingecko" : "live"} price`;
+    $("#price-hint").replaceChildren(...nodes);
     if (useForEntry && (state.entry == null || !$("#entry").dataset.touched)) {
       state.entry = roundPrice(PRICE.price);
       syncControls();
@@ -265,21 +330,23 @@ async function refreshPrice(useForEntry) {
 }
 
 function updateSourcePill() {
+  const series = VENUE_DATA ? primarySeries(state.asset) : null;
   const bits = [];
-  bits.push(`candles: OKX ${CANDLES && CANDLES[state.asset] ? CANDLES[state.asset].to : ""}`.trim());
+  if (series) {
+    bits.push(`series: ${series.source} daily ${series.granularity} ${series.from}→${series.to} (${series.live ? "live fetch" : "bundled " + series.fetchedAt})`);
+  }
   const liveVenues = Object.entries(LIVE || {})
     .filter(([, v]) => v && !v.error)
     .map(([slug]) => slug);
   if (liveVenues.length) bits.push(`live: ${liveVenues.join(", ")}`);
   if (PRICE) bits.push(`price: ${PRICE.source}`);
-  if (CG_CLOSES) bits.push("coingecko: on");
+  if (CG_ERROR) bits.push(`coingecko refresh: ${CG_ERROR}`);
   const short = [
-    CANDLES && CANDLES[state.asset] ? `OKX candles` : "no candles",
+    series ? `${series.source === "Coingecko API" ? "Coingecko closes" : `${series.source} candles`}${series.live ? " · live" : ""}` : "no series",
     liveVenues.length ? `${liveVenues.length} venues live` : "snapshot only",
-    PRICE ? "live price" : "",
-    CG_CLOSES ? "coingecko" : "",
+    PRICE ? `price: ${PRICE.source === "Coingecko API" ? "Coingecko" : "live"}` : "",
   ].filter(Boolean).join(" · ");
-  setSource(short, liveVenues.length ? "ok" : "stale", bits.join(" · "));
+  setSource(short, liveVenues.length || series ? "ok" : "stale", bits.join(" · "));
 }
 
 function setSource(text, tone, title) {
@@ -300,8 +367,8 @@ function venueRows() {
 }
 
 function compute() {
-  const assetData = CANDLES[state.asset];
-  const days = assetData ? assetData.days : null;
+  const series = VENUE_DATA ? primarySeries(state.asset) : null;
+  const days = series ? series.days : null;
   const entry = state.entry;
   if (!days || !entry || state.collateral <= 0) return null;
 
@@ -316,6 +383,12 @@ function compute() {
     const prob = calc.distance == null
       ? null
       : M.empiricalProbability(days, { side: state.side, distance: calc.distance, horizon: state.horizon });
+    // A position already below its maintenance requirement at entry is liquidated on the next tick:
+    // the frequency is 100% by definition, and saying otherwise would flatter the leverage.
+    if (prob && calc.distance != null && calc.distance <= 0) {
+      prob.probability = 1;
+      prob.hits = prob.windows;
+    }
     const overLeverage = venue.maxLeverage != null && state.leverage > venue.maxLeverage;
     return { venue, calc, prob, overLeverage, band: M.riskBand(prob ? prob.probability : null) };
   });
@@ -326,16 +399,19 @@ function compute() {
     ? M.gbmProbability({ distance: verdictRow.calc.distance, sigma, horizonDays: state.horizon })
     : null;
 
-  let cg = null;
-  if (CG_CLOSES && verdictRow && verdictRow.calc.distance != null) {
-    cg = M.empiricalFromCloses(CG_CLOSES.closes, {
+  // The stricter test: the same distance measured to OKX's intraday highs/lows instead of Coingecko's closes.
+  let stress = null;
+  const okxCandles = CANDLES[state.asset];
+  if (series && series.kind === "coingecko" && okxCandles && verdictRow && verdictRow.calc.distance != null) {
+    stress = M.empiricalProbability(okxCandles.days, {
       side: state.side,
       distance: verdictRow.calc.distance,
       horizon: state.horizon,
     });
+    if (stress) stress.series = { source: okxCandles.source, from: okxCandles.from, to: okxCandles.to };
   }
 
-  return { assetData, days, entry, rows, verdictRow, sigma, gbm, cg, at: new Date() };
+  return { series, days, entry, rows, verdictRow, sigma, gbm, stress, at: new Date() };
 }
 
 /* ------------------------------------------------------------------ render */
@@ -352,8 +428,12 @@ function render() {
     $("#verdict-line").textContent = state.entry
       ? "Set a collateral above zero to size the position."
       : "Enter the price you opened at, or press “Use live price”.";
+    $("#prob-caption").textContent = "chance the market moved this far against you inside the horizon";
     $("#risk-badge").textContent = "—";
     $("#risk-badge").removeAttribute("data-tone");
+    for (const id of ["#win-count", "#win-hits", "#med-move", "#worst-move", "#model-cg", "#model-emp", "#model-gbm", "#liq-price", "#liq-distance", "#notional", "#fee-cost", "#funding-est", "#liquidation-loss"]) {
+      $(id).textContent = "—";
+    }
     $("#compare-body").replaceChildren();
     $("#callouts").replaceChildren();
     $("#sources").replaceChildren();
@@ -376,13 +456,13 @@ function renderVerdict(result) {
   $("#prob").textContent = p == null ? "—" : String(Math.round(p * 100));
   $("#prob-caption").textContent = alreadyLiquidatable
     ? `liquidatable at its entry price on ${v.name}, so every past window counts as a hit — the leverage is above what this market's maintenance margin allows`
-    : `chance ${state.asset} moved ${fmtPct(row.calc.distance)} against a ${state.side} within ${state.horizon} day${state.horizon > 1 ? "s" : ""} — ${row.prob ? row.prob.hits : 0} of ${row.prob ? row.prob.windows : 0} past windows`;
+    : `chance ${state.asset} moved ${fmtPct(row.calc.distance)} against a ${state.side} within ${state.horizon} day${state.horizon > 1 ? "s" : ""} — ${row.prob ? row.prob.hits : 0} of ${row.prob ? row.prob.windows : 0} completed windows in Coingecko's daily closes`;
   const badge = $("#risk-badge");
   badge.textContent = band.label;
   badge.dataset.tone = band.tone;
 
   $("#verdict-eyebrow").textContent = `${state.asset} ${state.side} · ${state.leverage}× · ${v.name}`;
-  $("#verdict-line").textContent = M.verdictSentence({
+  const sentence = M.verdictSentence({
     asset: state.asset,
     side: state.side,
     leverage: state.leverage,
@@ -390,6 +470,10 @@ function renderVerdict(result) {
     probability: p,
     horizon: state.horizon,
   });
+  $("#verdict-line").textContent = sentence +
+    (result.stress && result.stress.probability != null
+      ? ` Counting intraday wicks on OKX candles instead of closes, it is ${Math.round(result.stress.probability * 100)}% — the stricter of the two numbers.`
+      : "");
 
   $("#liq-price").textContent = row.calc.liquidation == null ? "—" : fmtPrice(row.calc.liquidation);
   $("#liq-distance").textContent = row.calc.distance == null
@@ -412,7 +496,8 @@ function renderVerdict(result) {
   $("#verdict-source").textContent =
     `${v.name}: maintenance margin ${fmtPct(v.maintenanceMarginFraction, 2)} (${statusWord[v.mmrStatus] || v.mmrStatus}), ` +
     `taker ${v.takerFeeBps} bps (${statusWord[v.feeStatus] || v.feeStatus}). ` +
-    `Verdict computed on ${CANDLES[state.asset].days.length} daily candles, ${CANDLES[state.asset].from} to ${CANDLES[state.asset].to} (${CANDLES[state.asset].source}).` +
+    `Verdict computed on ${result.series.days.length} daily ${result.series.granularity}, ${result.series.from} to ${result.series.to} ` +
+    `(${result.series.source}${result.series.live ? ", fetched live" : ", bundled " + result.series.fetchedAt}).` +
     overNote;
 }
 
@@ -513,25 +598,31 @@ function renderEvidence(result) {
   $("#med-move").textContent = prob ? fmtPct(prob.median, 2) : "—";
   $("#worst-move").textContent = prob ? `${fmtPct(prob.worst.value, 1)} (${prob.worst.start})` : "—";
 
-  $("#model-emp").textContent = prob ? fmtPct(prob.probability) : "—";
+  $("#model-cg").textContent = prob ? fmtPct(prob.probability) : "—";
   $("#model-gbm").textContent = result.gbm == null ? "—" : fmtPct(result.gbm);
-  $("#model-cg").textContent = result.cg ? fmtPct(result.cg.probability) : CG_ERROR ? "error" : "add key";
+  $("#model-emp").textContent = result.stress
+    ? fmtPct(result.stress.probability)
+    : result.series.kind === "okx" ? "same series" : "—";
 
   const sigma = result.sigma;
   $("#model-note").textContent =
+    `Headline and chart: ${result.series.days.length} ${result.series.source} daily ${result.series.granularity} (${result.series.from} to ${result.series.to}), close to close. ` +
+    (result.stress
+      ? `The stress test re-runs the same distance against OKX's daily highs and lows, so it counts the wicks that liquidate you and then close back above your line — usually the larger number. `
+      : ``) +
     `Gaussian benchmark uses the last 30 days of realised volatility (annualised σ ${sigma == null ? "—" : fmtPct(sigma)}) and no drift: 2·Φ(−d / σ√T). ` +
-    `It is shown because it is what most calculators assume — the gap between the two columns is the part of risk that model leaves out.` +
-    (CG_ERROR ? ` Coingecko: ${CG_ERROR}.` : "");
+    `It is shown because it is what most calculators assume — the gap between the rows is the part of risk that model leaves out.` +
+    (CG_ERROR ? ` Coingecko live refresh failed (${CG_ERROR}); the bundled Coingecko series answered.` : "");
 
   if (prob) {
     drawHistogram($("#histogram"), {
       values: prob.values,
       distance: row.calc.distance,
       horizon: h,
-      label: `${result.assetData.symbol} · ${prob.windows} windows · ${h}-day adverse move (${result.assetData.source} daily candles)`,
+      label: `${result.series.symbol} · ${prob.windows} windows · ${h}-day adverse move (${result.series.source} daily ${result.series.granularity})`,
     });
     $("#chart-caption").textContent =
-      `Each bar counts completed ${h}-day windows ending between ${result.assetData.from} and ${result.assetData.to} in which price moved that far against a ${state.side}. ` +
+      `Each bar counts completed ${h}-day windows ending between ${result.series.from} and ${result.series.to} in which price moved that far against a ${state.side}, measured on ${result.series.source} daily ${result.series.granularity}. ` +
       `Red bars are the windows that would have liquidated this position at ${row.venue.name}.`;
   }
 }
@@ -539,19 +630,59 @@ function renderEvidence(result) {
 function renderSources(result) {
   const box = $("#sources");
   box.replaceChildren();
+  const series = result.series;
+  const asset = VENUE_DATA.assets.find((a) => a.symbol === series.symbol) || {};
 
-  const dataset = el("div", "src-venue");
-  const h4 = el("h4", null, `Bundled candles · ${result.assetData.symbol}`);
-  h4.append(el("span", "pill live", "bundled"));
-  dataset.append(h4);
-  dataset.append(el("p", "micro", `${result.assetData.days.length} daily candles from ${result.assetData.source}, ${result.assetData.from} to ${result.assetData.to}, fetched ${result.assetData.fetchedAt}. Regenerate with scripts/fetch_candles.py; the app never needs a key for this.`));
-  const dsLink = el("a", null, "OKX v5 market candles");
-  dsLink.href = "https://www.okx.com/docs-v5/en/#rest-api-market-data-get-candles";
-  dsLink.target = "_blank";
-  dsLink.rel = "noreferrer";
-  dataset.append(dsLink);
-  box.append(dataset);
+  // 1. Coingecko — the series the headline is computed from, and the live price source.
+  if (series.kind === "coingecko") {
+    const cg = el("div", "src-venue");
+    const head = el("h4", null, `Coingecko · ${series.symbol} daily closes — the primary series`);
+    head.append(el("span", `pill ${series.live ? "live" : "documented"}`, series.live
+      ? `live ${new Date(series.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+      : "bundled"));
+    cg.append(head);
+    cg.append(el("p", "micro",
+      `${series.days.length} daily closes from Coingecko API, ${series.from} to ${series.to}, ` +
+      `${series.live ? "fetched live in this browser" : `bundled ${series.fetchedAt}`}. ` +
+      "Each close becomes a daily candle (open = high = low = close), so the headline frequency is a " +
+      "close-to-close count. " +
+      (series.live ? "" : "Regenerate with scripts/fetch_coingecko.py; a key only lifts the rate limit.")));
+    const endpoint = el("p", "micro");
+    endpoint.append(
+      document.createTextNode("Endpoint: " + (series.endpoint ||
+        "/coins/{id}/market_chart?vs_currency=usd&days=365&interval=daily").replace("{id}", asset.coingeckoId || "solana")),
+    );
+    cg.append(endpoint);
+    const attrib = el("p", "micro");
+    attrib.append(document.createTextNode("Data provided by "));
+    const link = el("a", null, "Coingecko");
+    link.href = "https://www.coingecko.com?utm_source=liqradar&utm_medium=referral";
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    attrib.append(link, document.createTextNode("."));
+    cg.append(attrib);
+    box.append(cg);
+  }
 
+  // 2. OKX — daily highs and lows, used only for the stricter wick test (and as the fallback series).
+  const okx = CANDLES[series.symbol];
+  if (okx) {
+    const wrap = el("div", "src-venue");
+    const head = el("h4", null, `OKX · ${series.symbol} daily OHLC — the intraday stress test`);
+    head.append(el("span", "pill live", "bundled"));
+    wrap.append(head);
+    wrap.append(el("p", "micro",
+      `${okx.days.length} daily candles from ${okx.source}, ${okx.from} to ${okx.to}, fetched ${okx.fetchedAt}. ` +
+      "Regenerate with scripts/fetch_candles.py; the app never needs a key for this."));
+    const dsLink = el("a", null, "OKX v5 market candles");
+    dsLink.href = "https://www.okx.com/docs-v5/en/#rest-api-market-data-get-candles";
+    dsLink.target = "_blank";
+    dsLink.rel = "noreferrer";
+    wrap.append(dsLink);
+    box.append(wrap);
+  }
+
+  // 3. Every venue parameter and the document it was quoted from.
   for (const row of result.rows) {
     const wrap = el("div", "src-venue");
     const head = el("h4", null, row.venue.name);
@@ -578,14 +709,12 @@ function renderSources(result) {
     box.append(wrap);
   }
 
-  if (CG_CLOSES || CG_ERROR) {
+  if (CG_ERROR) {
     const wrap = el("div", "src-venue");
-    const head = el("h4", null, "Coingecko cross-check");
-    head.append(el("span", `pill ${CG_ERROR ? "unverified" : "live"}`, CG_ERROR ? "error" : "live"));
+    const head = el("h4", null, "Coingecko live refresh");
+    head.append(el("span", "pill unverified", "error"));
     wrap.append(head);
-    wrap.append(el("p", "micro", CG_ERROR
-      ? `Coingecko request failed: ${CG_ERROR}. The bundled series still answers.`
-      : `365 daily closes from Coingecko (${new Date(CG_CLOSES.at).toLocaleString("en-GB")}), used to re-run the frequency test on closing prices only. Endpoint: ${CG_CLOSES.endpoint}`));
+    wrap.append(el("p", "micro", `The live request failed (${CG_ERROR}). The bundled Coingecko series above still answers, and the page says so.`));
     box.append(wrap);
   }
 }
@@ -612,7 +741,7 @@ function saveCard() {
     horizon: state.horizon,
     windows: row.prob ? row.prob.windows : 0,
     liqLabel: row.calc.liquidation == null ? "—" : fmtPrice(row.calc.liquidation),
-    footnote: `Past-year frequency from ${LAST.assetData.source} daily candles · ${LAST.assetData.from} to ${LAST.assetData.to}`,
+    footnote: `Past-year frequency from ${LAST.series.source} daily closes · ${LAST.series.from} to ${LAST.series.to}` + (LAST.series.kind === "coingecko" ? " · data provided by Coingecko" : ""),
   });
   canvas.toBlob((blob) => {
     if (!blob) {
@@ -633,21 +762,23 @@ function saveCard() {
 
 /* ------------------------------------------------------------------ coingecko */
 
-async function maybeCoingecko() {
+/**
+ * Ask Coingecko for this asset's 365 daily closes. No key needed; a key only raises the limit.
+ * On success the live series replaces the bundled one for this session (cached 12 h). On failure
+ * the bundled series keeps answering and the page records why.
+ */
+async function refreshCoingeckoCloses({ force = false } = {}) {
   const key = D.getApiKey();
   $("#cg-key").value = key;
-  if (!key) {
-    CG_CLOSES = null;
-    CG_ERROR = null;
-    render();
-    return;
-  }
   const asset = VENUE_DATA.assets.find((a) => a.symbol === state.asset);
+  const requested = state.asset;
   try {
-    CG_CLOSES = await D.coingeckoCloses(asset, key);
+    const got = await D.coingeckoCloses(asset, key, { force });
+    if (requested !== state.asset) return; // the visitor switched asset while this was in flight
+    CG_LIVE = { ...got, symbol: requested };
     CG_ERROR = null;
   } catch (err) {
-    CG_CLOSES = null;
+    if (requested !== state.asset) return;
     CG_ERROR = err && err.message ? err.message : String(err);
   }
   updateSourcePill();

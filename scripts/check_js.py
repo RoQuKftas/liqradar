@@ -73,6 +73,7 @@ def run_engine(cases):
             positionSize: (a)=>positionSize({entry:a.entry, leverage:a.leverage, collateral:a.collateral}),
             empiricalProbability: (a)=>empiricalProbability(a.days, {side:a.side||'long', distance:a.distance, horizon:a.horizon||7}),
             empiricalFromCloses: (a)=>empiricalFromCloses(a.closes, {side:a.side||'long', distance:a.distance, horizon:a.horizon||7}),
+            candlesFromCloses: (a)=>candlesFromCloses(a.closes),
             realizedVol: (a)=>realizedVol(a.days, a.window||30),
             gbmProbability: (a)=>gbmProbability({distance:a.distance, sigma:a.sigma, horizonDays:a.horizonDays||7}),
             riskBand: (a)=>riskBand(a.p),
